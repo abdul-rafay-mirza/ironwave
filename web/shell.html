@@ -427,15 +427,28 @@
 <script>
   (function () {
     var params = new URLSearchParams(location.search);
-    // Note: desktop Firefox/LibreWolf expose "ontouchstart" in window even without a
-    // touchscreen, so only enable touch controls for real coarse pointers / touch points
-    // (or explicitly with ?touch=1 for testing).
+    // Touch controls are ONLY for phones/tablets (or after a real touch event):
+    //  - desktop/laptop browsers (even ones that report touch points or a touchscreen) never
+    //    get the joystick from user-agent/media queries alone, because they have a keyboard+mouse;
+    //  - phones/tablets are detected by a coarse, non-hovering primary pointer or a mobile UA;
+    //  - any real touch input (touchstart / pointerType=touch) enables them on the fly;
+    //  - ?touch=1 forces them for testing, ?touch=0 disables them completely.
+    var touchDisabledByQuery = params.get('touch') === '0';
     var coarsePointer = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
-    var finePointer = !!(window.matchMedia && window.matchMedia('(pointer: fine)').matches);
-    // Headless/desktop Firefox builds can report maxTouchPoints > 0 even with a mouse, so
-    // require a coarse primary pointer (or no fine pointer at all) unless ?touch=1 is given.
-    var touchCapable = coarsePointer || (!finePointer && (navigator.maxTouchPoints || 0) > 0);
-    if (touchCapable || params.get('touch') === '1') document.body.classList.add('touch-mode');
+    var noHover = !!(window.matchMedia && window.matchMedia('(hover: none)').matches);
+    var ua = navigator.userAgent || '';
+    var mobileUA = /Android|iPhone|iPad|iPod|Mobile|Tablet|Silk|Kindle|PlayBook|BlackBerry|Opera Mini|IEMobile/i.test(ua) ||
+      (/Macintosh/i.test(ua) && (navigator.maxTouchPoints || 0) > 1);
+    var touchCapable = (coarsePointer && noHover) || mobileUA;
+    function enableTouchMode() {
+      if (touchDisabledByQuery) return;
+      if (!document.body.classList.contains('touch-mode')) document.body.classList.add('touch-mode');
+    }
+    if (!touchDisabledByQuery && (touchCapable || params.get('touch') === '1')) enableTouchMode();
+    window.addEventListener('touchstart', function () { enableTouchMode(); }, { passive: true, capture: true });
+    window.addEventListener('pointerdown', function (e) {
+      if (e.pointerType === 'touch' || e.pointerType === 'pen') enableTouchMode();
+    }, { passive: true, capture: true });
 
     var canvas = document.getElementById('canvas');
     var iwTouch = window.__iwTouch = window.__iwTouch || { active: false, moveX: 0, moveY: 0, dash: 0, pickup: 0, swap: 0, pause: 0 };
