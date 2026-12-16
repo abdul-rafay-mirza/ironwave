@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">IRONWAVE</string>
+    <string name="error_kicker">IRONWAVE</string>
+    <string name="error_title">SIGNAL LOST</string>
+    <string name="error_message">Can\'t reach the game server.\nCheck your connection and try again.</string>
+    <string name="error_retry">TAP TO RETRY</string>
+    <string name="error_hint">First load needs internet. Mirrors the live web build.</string>
+    <string name="no_browser">No browser available to open that link</string>
+</resources>

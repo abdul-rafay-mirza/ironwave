@@ -17,6 +17,7 @@
 
 <p align="center">
   <img alt="Windows" src="https://img.shields.io/badge/Windows-x86_64-4ee6d3?style=flat-square&amp;labelColor=14121c">
+  <img alt="Android" src="https://img.shields.io/badge/Android-APK-8ae65c?style=flat-square&amp;labelColor=14121c">
   <img alt="Flatpak" src="https://img.shields.io/badge/Linux-Flatpak-ffbc4a?style=flat-square&amp;labelColor=14121c">
   <img alt="Arch Linux" src="https://img.shields.io/badge/Arch_Linux-pkg.tar.zst-7fd4ff?style=flat-square&amp;labelColor=14121c">
   <img alt="Web + mobile" src="https://img.shields.io/badge/Web-touch_controls-ff5fd2?style=flat-square&amp;labelColor=14121c">
@@ -81,6 +82,7 @@ synthesized 3-track synthwave soundtrack plus 23 sound effects made with numpy.
 | Platform | Download / play | How to run |
 |---|---|---|
 | 🌐 **Browser** | [**Play in browser**](https://abdul-rafay-mirza.github.io/ironwave/play/) | No install. Mouse + keyboard on desktop/laptop; touch joystick + buttons on phones/tablets (controls appear only on touch devices). |
+| 🤖 **Android 7.0+** | [**IRONWAVE-android.apk**](https://github.com/abdul-rafay-mirza/ironwave/releases/latest) | Download the APK, allow **Install unknown apps** when prompted, install and open **IRONWAVE**. Fullscreen landscape WebView app with the same touch controls; needs internet when it loads. |
 | 🪟 **Windows 10/11** | [**IRONWAVE-windows-x86_64.zip**](https://github.com/abdul-rafay-mirza/ironwave/releases/latest) | Unzip, keep the `assets` folder beside `IRONWAVE.exe`, then double-click `IRONWAVE.exe`. |
 | 🐧 **Linux — Flatpak (any distro)** | [**IRONWAVE-x86_64.flatpak**](https://github.com/abdul-rafay-mirza/ironwave/releases/latest) | `flatpak install --user ./IRONWAVE-x86_64.flatpak`, then launch **IRONWAVE** from your app menu or `flatpak run io.github.ironwave.IRONWAVE`. |
 | 🐧 **Arch / CachyOS / Manjaro** | [**ironwave-1.0.0-1-x86_64.pkg.tar.zst**](https://github.com/abdul-rafay-mirza/ironwave/releases/latest) | `sudo pacman -U ./ironwave-1.0.0-1-x86_64.pkg.tar.zst`, then launch **IRONWAVE** or run `ironwave`. Raylib is statically linked. |
@@ -263,7 +265,7 @@ ironwave/
 │   └── sprites/              # 15 PNGs + manifest.txt
 ├── web/                      # WebAssembly shell, touch controls, vendored raylib web lib, build.sh
 ├── site/                     # GitHub Pages landing page (downloads + "Play in browser")
-├── packaging/                # Flatpak manifest, Windows cross-build, Arch PKGBUILD + scripts
+├── packaging/                # Android WebView app + CI, Flatpak manifest, Windows cross-build, Arch PKGBUILD + scripts
 ├── AGENTS.md                 # Guide for AI agents / contributors (conventions, QA, backlog)
 ├── docs/
 │   ├── screenshots/          # README screenshots (title, gameplay, upgrade, mobile)

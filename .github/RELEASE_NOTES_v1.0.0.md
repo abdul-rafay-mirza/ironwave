@@ -22,6 +22,7 @@ attached below.
 
 | Platform | File | How to run |
 |---|---|---|
+| **Android 7.0+ (phone/tablet)** | `IRONWAVE-android.apk` | Tap the APK, allow *Install unknown apps* if prompted, install and open **IRONWAVE**. Fullscreen landscape app with the mobile touch controls; online WebView app (needs internet when loading), self-signed for sideloading. |
 | **Windows 10/11 (64-bit)** | `IRONWAVE-windows-x86_64.zip` | Unzip, keep the `assets` folder beside `IRONWAVE.exe`, double-click `IRONWAVE.exe`. No installer needed. |
 | **Linux (Flatpak, x86_64 — any distro)** | `IRONWAVE-x86_64.flatpak` | `flatpak install --user ./IRONWAVE-x86_64.flatpak`, then launch **IRONWAVE** from your app launcher or run `flatpak run io.github.ironwave.IRONWAVE`. |
 | **Arch Linux / CachyOS / Manjaro (x86_64)** | `ironwave-1.0.0-1-x86_64.pkg.tar.zst` | `sudo pacman -U ./ironwave-1.0.0-1-x86_64.pkg.tar.zst`, then launch **IRONWAVE** from your app launcher or run `ironwave`. Raylib is statically linked into the package. |
@@ -59,7 +60,7 @@ in `packaging/`. See the README and `AGENTS.md` for details.
   minimap, telegraphed attacks, screen shake, boss bar, fullscreen or windowed.
 - **AI-generated synthwave soundtrack**: 3 seamless looping tracks and 23 sound effects,
   synthesized by `tools/gen_audio.py` — no third-party art or audio.
-- **Cross-platform**: native Linux, Flatpak, Windows x86_64, Arch package, and a WebAssembly
+- **Cross-platform**: native Linux, Flatpak, Windows x86_64, Arch package, Android APK, and a WebAssembly
   build that runs in modern browsers on desktop and phones (left joystick moves, auto-aim
   fires, on-screen Dash / Gun / Swap / Pause buttons).
 - **Single-player** (no gamepad support in v1.0).

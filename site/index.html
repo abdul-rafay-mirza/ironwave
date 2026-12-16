@@ -50,8 +50,8 @@
           <p class="sub">
             Grab a new gun from supply crates, stack upgrades after every wave, dash through
             bullet patterns, and scrap <em>The Foreman</em> every fifth wave. Single-player,
-            mouse + keyboard or touch controls in the browser, with AI-generated pixel art
-            and synthwave audio.
+            mouse + keyboard on desktop, touch controls in the browser and Android app, with
+            AI-generated pixel art and synthwave audio.
           </p>
 
           <ul class="badges" aria-label="Project facts">
@@ -59,6 +59,7 @@
             <li>Windows x86_64</li>
             <li class="cool">Linux Flatpak</li>
             <li>Arch package</li>
+            <li>Android APK</li>
             <li>C11 · raylib 6</li>
           </ul>
 
@@ -80,6 +81,15 @@
                   <span>Download for Linux (Flatpak)</span>
                 </span>
                 <span class="btn-meta" id="meta-flatpak">Single-file Flatpak bundle</span>
+              </a>
+
+              <a class="btn btn-android" id="btn-android" data-repolink="/releases/latest"
+                 href="https://github.com/abdul-rafay-mirza/ironwave/releases/latest">
+                <span class="btn-os">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Zm0 2v14h10V4H7Zm4 15.2a1 1 0 1 0 2 0 1 1 0 0 0-2 0Z"/></svg>
+                  <span>Download for Android</span>
+                </span>
+                <span class="btn-meta" id="meta-android">Android 7.0+ · APK</span>
               </a>
             </div>
 
@@ -245,12 +255,35 @@
           <h2 class="section-title" id="run-title">How to install and play</h2>
           <p class="lead">
             The download buttons always point at the newest release. Here is exactly what to do
-            with each file once it lands in your Downloads folder — Windows zip, Flatpak, or
-            the Arch Linux package.
+            with each file once it lands in your Downloads folder — Android APK, Windows zip,
+            Flatpak, or the Arch Linux package.
           </p>
         </div>
 
         <div class="run-grid">
+
+          <!-- Android -->
+          <article class="run-card android" id="android">
+            <h3>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Zm0 2v14h10V4H7Zm4 15.2a1 1 0 1 0 2 0 1 1 0 0 0-2 0Z"/></svg>
+              Android 7.0+ (phone / tablet)
+            </h3>
+            <p class="run-sub">Installable APK · <span data-asset="android">IRONWAVE-android.apk</span></p>
+            <ol>
+              <li>Download the APK with the green button above (or from
+                <a id="link-android-2" data-repolink="/releases/latest" href="https://github.com/abdul-rafay-mirza/ironwave/releases/latest">the release page</a>).</li>
+              <li>Tap the downloaded file. If Android asks, allow <em>Install unknown apps</em>
+                for your browser or file manager, then tap <strong>Install</strong>.</li>
+              <li>Open <strong>IRONWAVE</strong>. It launches in fullscreen landscape with the
+                same touch controls as the mobile web build: left joystick, automatic aim/fire,
+                and DASH / GUN / SWAP / pause buttons in a side rail that never covers the map.</li>
+            </ol>
+            <p class="small">
+              The Android app is an online WebView app that opens the live mobile web build, so
+              it needs an internet connection when it loads. The APK is self-signed for sideloading
+              (not distributed through Google Play), so Android may show a Play Protect warning.
+            </p>
+          </article>
 
           <!-- Windows -->
           <article class="run-card">
@@ -502,6 +535,8 @@
       byId("btn-flatpak").setAttribute("href", latest);
       byId("meta-windows").textContent = "Open the latest release page";
       byId("meta-flatpak").textContent = "Open the latest release page";
+      byId("btn-android").setAttribute("href", latest);
+      byId("meta-android").textContent = "Open the latest release page";
       each(document.querySelectorAll("#link-arch, #link-arch-2"), function (el) { el.setAttribute("href", latest); });
       byId("release-version").textContent = "Latest release";
       byId("release-meta").textContent = "Live lookup unavailable";
@@ -524,6 +559,7 @@
 
       var win = find(/windows.*\.zip$/i);
       var flatpak = find(/\.flatpak$/i);
+      var android = find(/android.*\.apk$/i);
       var arch = find(/\.pkg\.tar\.zst$/i);
       var linuxTar = find(/linux.*\.tar\.gz$/i);
       var sums = find(/^sha256sums\.txt$/i) || find(/sha256/i);
@@ -544,6 +580,7 @@
 
       wireButton("btn-windows", "meta-windows", win, "Not in this release — open release page");
       wireButton("btn-flatpak", "meta-flatpak", flatpak, "Not in this release — open release page");
+      wireButton("btn-android", "meta-android", android, "Not in this release — open release page");
 
       each(document.querySelectorAll("#link-arch, #link-arch-2"), function (el) {
         el.setAttribute("href", arch ? arch.browser_download_url : latest);
@@ -555,6 +592,7 @@
 
       setAssetNames(win, "windows");
       setAssetNames(flatpak, "flatpak");
+      setAssetNames(android, "android");
       setAssetNames(arch, "arch");
       setAssetNames(linuxTar, "lintar");
 
@@ -571,7 +609,7 @@
 
       var note = byId("release-note");
       note.classList.remove("warn");
-      var found = [win, flatpak, arch, linuxTar].filter(Boolean).length;
+      var found = [win, flatpak, android, arch, linuxTar].filter(Boolean).length;
       note.textContent = "Latest release: " + tag + (dateStr ? " (" + dateStr + ")" : "") +
         (found ? " · download buttons point directly at the release files." :
                  " · see the release page for available files.");

@@ -352,6 +352,13 @@ h1 .accent {
   --btn-shadow: #0f4a4d;
 }
 
+.btn-android {
+  --btn-bg: #8ae65c;
+  --btn-fg: #0d2006;
+  --btn-edge: #dcffc4;
+  --btn-shadow: #2f5a1e;
+}
+
 .btn-ghost {
   --btn-bg: var(--panel);
   --btn-fg: var(--text);
@@ -767,6 +774,10 @@ kbd {
 
 .run-card.arch {
   border-top-color: #7fd4ff;
+}
+
+.run-card.android {
+  border-top-color: #8ae65c;
 }
 
 .run-card.violet {

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+      Fullscreen, no action bar, dark #0f0d16 launch background.
+      Attributes introduced after API 24 (cutout mode = 28, splash screen = 31)
+      are simply ignored by older platform versions.
+    -->
+    <style name="Theme.Ironwave" parent="@android:style/Theme.Material.NoActionBar.Fullscreen">
+        <item name="android:windowBackground">@color/iw_bg</item>
+        <item name="android:colorBackground">@color/iw_bg</item>
+        <item name="android:windowFullscreen">true</item>
+        <item name="android:windowActionBar">false</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowContentOverlay">@null</item>
+        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:statusBarColor">@color/iw_bg</item>
+        <item name="android:navigationBarColor">@color/iw_bg</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+        <item name="android:windowSplashScreenBackground">@color/iw_bg</item>
+    </style>
+</resources>
