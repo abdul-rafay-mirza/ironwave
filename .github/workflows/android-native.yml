@@ -1,0 +1,235 @@
+name: Android Native APK
+
+# Builds the TRUE NATIVE IRONWAVE Android APK (C + raylib 6.2 + NDK
+# NativeActivity, no Java/WebView) on GitHub-hosted ubuntu-latest using the
+# runner's preinstalled Android SDK/NDK. Nothing is downloaded on dev machines.
+#
+# Triggers: manual (Actions -> "Android Native APK" -> Run workflow /
+# `gh workflow run android-native.yml --ref android-native`) and pushes to
+# android-native (plus main paths once merged).
+#
+# Artifact: IRONWAVE-android-native-apk
+#   dist/IRONWAVE-android-native.apk          (package io.github.ironwave.native)
+#   dist/IRONWAVE-android-native.apk.sha256
+#
+# Optional (non-blocking) emulator smoke test artifact:
+#   IRONWAVE-android-native-emulator
+#     emulator-out/title.png, gameplay.png, logs
+#
+# Signing: self-signed sideload key generated on the runner unless the optional
+# repository secrets IRONWAVE_ANDROID_KEYSTORE_BASE64 + IRONWAVE_ANDROID_KEYSTORE_PASS
+# are configured.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [android-native, main]
+    paths:
+      - 'src/**'
+      - 'assets/**'
+      - 'packaging/android-native/**'
+      - 'packaging/build_android_native.sh'
+      - 'packaging/android/res/**'
+      - '.github/workflows/android-native.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-native-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build signed native Android APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up JDK 17 (keytool / apksigner)
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Ensure Android platform 35 + build-tools
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          if [ ! -d "$SDK" ]; then
+            echo "::error title=Android SDK not found::Expected an Android SDK at $SDK on the runner."
+            ls -la /usr/local/lib/android 2>/dev/null || true
+            exit 1
+          fi
+          SDKMANAGER="$(command -v sdkmanager || true)"
+          if [ -z "$SDKMANAGER" ]; then
+            SDKMANAGER="$(find "$SDK/cmdline-tools" -maxdepth 4 -type f -name sdkmanager 2>/dev/null | sort -V | tail -n 1 || true)"
+          fi
+          if [ -z "$SDKMANAGER" ]; then
+            echo "::error title=sdkmanager not found::No sdkmanager found under $SDK/cmdline-tools."
+            exit 1
+          fi
+          echo "SDK=$SDK"
+          echo "sdkmanager=$SDKMANAGER"
+          if [ ! -f "$SDK/platforms/android-35/android.jar" ] || [ ! -x "$SDK/build-tools/35.0.0/aapt2" ]; then
+            yes | "$SDKMANAGER" --sdk_root="$SDK" --licenses >/dev/null 2>&1 || true
+            "$SDKMANAGER" --sdk_root="$SDK" "platforms;android-35" "build-tools;35.0.0"
+          fi
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          ls -d "$SDK/platforms"/android-* "$SDK/build-tools"/* | tail -n 8
+
+      - name: Locate preinstalled Android NDK (LLVM toolchain)
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "SDK root: $SDK"
+          ls -la "$SDK" || true
+          echo "Installed NDKs:"
+          ls -d "$SDK"/ndk/* 2>/dev/null || true
+          echo "ANDROID_NDK_LATEST_HOME=${ANDROID_NDK_LATEST_HOME:-<unset>}"
+          NDK=""
+          CANDIDATES=()
+          [ -n "${ANDROID_NDK_LATEST_HOME:-}" ] && CANDIDATES+=("$ANDROID_NDK_LATEST_HOME")
+          [ -n "${ANDROID_NDK_HOME:-}" ] && CANDIDATES+=("$ANDROID_NDK_HOME")
+          [ -n "${ANDROID_NDK:-}" ] && CANDIDATES+=("$ANDROID_NDK")
+          if [ -d "$SDK/ndk" ]; then
+            while IFS= read -r d; do
+              [ -n "$d" ] && CANDIDATES+=("$d")
+            done < <(find "$SDK/ndk" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | sort -V -r)
+          fi
+          for cand in "${CANDIDATES[@]}"; do
+            [ -n "$cand" ] || continue
+            if [ -x "$cand/toolchains/llvm/prebuilt/linux-x86_64/bin/clang" ]; then
+              NDK="$cand"
+              break
+            fi
+          done
+          if [ -z "$NDK" ]; then
+            echo "::error title=Android NDK not found::No preinstalled NDK with an LLVM toolchain was found."
+            exit 1
+          fi
+          echo "Using NDK: $NDK"
+          echo "ANDROID_NDK=$NDK" >> "$GITHUB_ENV"
+          "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/clang" --version
+          if [ -f "$NDK/sources/android/native_app_glue/android_native_app_glue.c" ]; then
+            echo "NDK native_app_glue present"
+          else
+            echo "NDK native_app_glue missing; build script will use vendored AOSP glue"
+          fi
+
+      - name: Build signed native APK (raylib 6.2 + game, arm64-v8a + x86_64)
+        env:
+          IRONWAVE_ANDROID_KEYSTORE_BASE64: ${{ secrets.IRONWAVE_ANDROID_KEYSTORE_BASE64 }}
+          IRONWAVE_ANDROID_KEYSTORE_PASS: ${{ secrets.IRONWAVE_ANDROID_KEYSTORE_PASS }}
+        run: |
+          set -euo pipefail
+          chmod +x packaging/build_android_native.sh
+          ./packaging/build_android_native.sh
+
+      - name: Verify APK (signature, alignment, badging, native libs, assets, checksum)
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          BT="$(find "$SDK/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+          APK="dist/IRONWAVE-android-native.apk"
+          echo "Using build-tools: $BT"
+          "$BT/apksigner" verify --verbose --print-certs "$APK"
+          "$BT/zipalign" -c -v 4 "$APK" >/dev/null
+          echo "zipalign: OK"
+          "$BT/aapt2" dump badging "$APK" > /tmp/badging.txt
+          head -n 24 /tmp/badging.txt
+          grep -q "package: name='io.github.ironwave.native' versionCode='1' versionName='1.0.0'" /tmp/badging.txt
+          grep -q "minSdkVersion:'24'" /tmp/badging.txt
+          grep -q "targetSdkVersion:'35'" /tmp/badging.txt
+          grep -q "application-label:'IRONWAVE'" /tmp/badging.txt
+          if grep -q "uses-permission" /tmp/badging.txt; then
+            echo "::error::Unexpected uses-permission entry in APK badging"; cat /tmp/badging.txt; exit 1
+          fi
+          grep -q "native-code:.*arm64-v8a" /tmp/badging.txt
+          grep -q "native-code:.*x86_64" /tmp/badging.txt
+          echo "--- APK contents (native libs + assets) ---"
+          unzip -l "$APK" > /tmp/apk-list.txt
+          cat /tmp/apk-list.txt
+          for f in \
+            lib/arm64-v8a/libironwave.so \
+            lib/x86_64/libironwave.so \
+            assets/assets/logo.png \
+            assets/assets/icon.png \
+            assets/assets/logo_emblem.png \
+            assets/assets/audio/music_menu.wav \
+            assets/assets/audio/music_battle.wav \
+            assets/assets/sprites/player.png \
+            assets/assets/sprites/grunt.png; do
+            if ! grep -q " $f$" /tmp/apk-list.txt; then
+              echo "::error::Missing $f in APK"; exit 1
+            fi
+          done
+          if grep -q "classes.dex" /tmp/apk-list.txt; then
+            echo "::error::Unexpected classes.dex in native (hasCode=false) APK"; exit 1
+          fi
+          echo "APK contents: OK"
+          (cd dist && sha256sum -c IRONWAVE-android-native.apk.sha256)
+          ls -la "$APK"*
+
+      - name: Upload native APK artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: IRONWAVE-android-native-apk
+          path: |
+            dist/IRONWAVE-android-native.apk
+            dist/IRONWAVE-android-native.apk.sha256
+          if-no-files-found: error
+          retention-days: 30
+
+  emulator-smoke:
+    name: Emulator smoke test (x86_64 API 34, non-blocking)
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    continue-on-error: true
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Download built APK artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: IRONWAVE-android-native-apk
+          path: dist
+
+      - name: Enable KVM access
+        run: |
+          echo 'KVM="1"' >> "$GITHUB_ENV"
+          echo 'MEMORY="4096"' >> "$GITHUB_ENV"
+          echo 'CORES="4"' >> "$GITHUB_ENV"
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm || true
+          # /dev/kvm is root:kvm 0660 on hosted runners; make it accessible to
+          # the runner user so the emulator can use hardware acceleration.
+          sudo chmod 666 /dev/kvm || true
+          python3 -c "f=open('/dev/kvm','rb+'); f.close(); print('kvm open: OK')"
+
+      - name: Run native APK in Android emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_5
+          disable-animations: true
+          disable-linux-hw-accel: false
+          emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-metrics
+          script: bash packaging/android-native/emu_smoke_test.sh
+
+      - name: Upload emulator screenshots and logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: IRONWAVE-android-native-emulator
+          path: emulator-out/
+          if-no-files-found: warn
+          retention-days: 30
