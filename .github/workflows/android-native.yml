@@ -200,7 +200,7 @@ jobs:
           name: IRONWAVE-android-native-apk
           path: dist
 
-      - name: Enable KVM group perms
+      - name: Enable KVM access
         run: |
           echo 'KVM="1"' >> "$GITHUB_ENV"
           echo 'MEMORY="4096"' >> "$GITHUB_ENV"
@@ -208,6 +208,10 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
           ls -l /dev/kvm || true
+          # /dev/kvm is root:kvm 0660 on hosted runners; make it accessible to
+          # the runner user so the emulator can use hardware acceleration.
+          sudo chmod 666 /dev/kvm || true
+          python3 -c "f=open('/dev/kvm','rb+'); f.close(); print('kvm open: OK')"
 
       - name: Run native APK in Android emulator
         uses: reactivecircus/android-emulator-runner@v2
@@ -217,7 +221,8 @@ jobs:
           arch: x86_64
           profile: pixel_5
           disable-animations: true
-          emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-linux-hw-accel: false
+          emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-metrics
           script: bash packaging/android-native/emu_smoke_test.sh
 
       - name: Upload emulator screenshots and logs

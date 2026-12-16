@@ -122,6 +122,13 @@ fi
 if ! grep -q 'IRONWAVE: audio init' "$OUT/logcat.txt"; then
   echo "WARNING: expected 'IRONWAVE: audio init' log line not found"
 fi
+STARTED=0
+if grep -q 'IRONWAVE: wave 1 start' "$OUT/logcat.txt"; then STARTED=1; fi
+echo "gameplay_started=$STARTED" | tee "$OUT/gameplay-started.txt"
+if [ "$STARTED" -ne 1 ]; then
+  echo "==> START RUN tap did not start a run (see screenshots/coordinates)"
+  STATUS=1
+fi
 if grep -q 'IRONWAVE: missing asset' "$OUT/logcat.txt"; then
   echo "==> Missing asset warning in logcat"
   STATUS=1

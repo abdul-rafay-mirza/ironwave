@@ -2839,6 +2839,11 @@ static void UpdatePlayer(float dt) {
             moveIn.y += TouchGet(2);
         }
         firing = InputMouseDown();
+#if defined(PLATFORM_ANDROID)
+        /* Native touch mode relies on auto-aim + auto-fire in range below;
+         * a stray canvas touch must not force manual fire at a distant target. */
+        if (touchMode) firing = false;
+#endif
         dashPressed = IsKeyPressed(KEY_SPACE) || IsKeyPressed(KEY_LEFT_SHIFT);
         wantPickup = IsKeyPressed(KEY_E);
         if (touchMode) {
