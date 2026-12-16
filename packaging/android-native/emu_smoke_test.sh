@@ -23,17 +23,60 @@ ACTIVITY="${APP_ID}/android.app.NativeActivity"
 mkdir -p "$OUT"
 [ -f "$APK" ] || { echo "APK not found: $APK"; exit 1; }
 
+# Dismiss a system "isn't responding" dialog (e.g. Pixel Launcher ANR during
+# slow emulator boot) if it is covering the game. Taps "Wait" via uiautomator.
+dismiss_system_dialog() {
+  local focused xml="" wx="" wy=""
+  focused="$(adb shell dumpsys window 2>/dev/null | tr -d '\r' | grep -m1 'mCurrentFocus' || true)"
+  case "$focused" in
+    *"Not Responding"*|*"not responding"*|*"Application Error"*|*"System UI"*)
+      echo "==> Dismissing system dialog: $focused"
+      adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
+      xml="$(adb shell cat /sdcard/ui.xml 2>/dev/null | tr -d '\r' || true)"
+      wx="$(printf '%s' "$xml" | python3 -c '
+import re, sys
+xml = sys.stdin.read()
+for label in ("Wait", "Close app", "OK", "Dismiss"):
+    m = re.search(r"text=\"%s\"[^>]*bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"" % re.escape(label), xml)
+    if m:
+        x1, y1, x2, y2 = map(int, m.groups())
+        print((x1 + x2) // 2, (y1 + y2) // 2)
+        break
+' 2>/dev/null || true)"
+      if [ -n "$wx" ]; then
+        # shellcheck disable=SC2086
+        set -- $wx
+        adb shell input tap "$1" "$2" >/dev/null 2>&1 || true
+      else
+        adb shell input keyevent KEYCODE_BACK >/dev/null 2>&1 || true
+      fi
+      sleep 1
+      ;;
+  esac
+}
+
 echo "==> Waiting for emulator"
 adb wait-for-device
-adb shell getprop sys.boot_completed | tr -d '\r'
+for _ in $(seq 1 90); do
+  BOOTED="$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')"
+  [ "$BOOTED" = "1" ] && break
+  sleep 1
+done
+echo "boot_completed=$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')"
+# Let the launcher/system UI settle after boot before rotating or launching.
+sleep 8
+adb shell input keyevent 82 >/dev/null 2>&1 || true
+adb shell wm dismiss-keyguard >/dev/null 2>&1 || true
+dismiss_system_dialog
+
+adb shell settings put global window_animation_scale 0 >/dev/null 2>&1 || true
+adb shell settings put global transition_animation_scale 0 >/dev/null 2>&1 || true
+adb shell settings put global animator_duration_scale 0 >/dev/null 2>&1 || true
 
 echo "==> Installing $APK"
 adb install -r "$APK" > "$OUT/install.log" 2>&1 || { cat "$OUT/install.log"; exit 1; }
 cat "$OUT/install.log"
 
-adb shell settings put global window_animation_scale 0 >/dev/null 2>&1 || true
-adb shell settings put global transition_animation_scale 0 >/dev/null 2>&1 || true
-adb shell settings put global animator_duration_scale 0 >/dev/null 2>&1 || true
 # Force the emulator display into landscape and let system rotation settle
 # before launching. Otherwise a race between boot-time rotation and the
 # fixed-landscape NativeActivity can leave Android in its size-compat
@@ -41,14 +84,13 @@ adb shell settings put global animator_duration_scale 0 >/dev/null 2>&1 || true
 adb shell settings put system accelerometer_rotation 0 >/dev/null 2>&1 || true
 adb shell settings put system user_rotation 1 >/dev/null 2>&1 || true
 sleep 3
-adb shell input keyevent 82 >/dev/null 2>&1 || true
-adb shell wm dismiss-keyguard >/dev/null 2>&1 || true
 for _ in $(seq 1 20); do
   ORI="$(adb shell dumpsys input 2>/dev/null | tr -d '\r' | awk -F': ' '/SurfaceOrientation/ {print $2; exit}')"
   case "$ORI" in 1|3) echo "display landscape (SurfaceOrientation=$ORI)"; break ;; esac
   sleep 1
 done
-sleep 2
+sleep 4
+dismiss_system_dialog
 adb logcat -c || true
 
 echo "==> Launching $ACTIVITY"
@@ -63,6 +105,8 @@ for _ in $(seq 1 45); do
 done
 echo "game_initialized=$READY" | tee "$OUT/initialized.txt"
 sleep 3
+dismiss_system_dialog
+sleep 1
 
 PID="$(adb shell pidof "$APP_ID" 2>/dev/null | tr -d '\r' | head -n 1)"
 echo "pid=$PID" | tee "$OUT/pid.txt"
