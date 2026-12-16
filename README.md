@@ -76,7 +76,7 @@ synthesized 3-track synthwave soundtrack plus 23 sound effects made with numpy.
   <tr>
     <td colspan="2" align="center">
       <img src="docs/screenshots/android.png" alt="IRONWAVE native Android build running on an emulator with MOVE and ACTIONS rails outside the game canvas"><br>
-      <sub><b>Native Android build</b> — C + raylib on OpenGL ES, with the joystick and action buttons in dedicated rails outside the HUD</sub>
+      <sub><b>Native Android build</b> — fullscreen C + raylib on OpenGL ES, with translucent joystick/action overlay controls placed above the HUD so the minimap stays visible</sub>
     </td>
   </tr>
 </table>
@@ -88,7 +88,7 @@ synthesized 3-track synthwave soundtrack plus 23 sound effects made with numpy.
 | Platform | Download / play | How to run |
 |---|---|---|
 | 🌐 **Browser** | [**Play in browser**](https://abdul-rafay-mirza.github.io/ironwave/play/) | No install. Mouse + keyboard on desktop/laptop; touch joystick + buttons on phones/tablets (controls appear only on touch devices). |
-| 🤖 **Android 7.0+** | [**IRONWAVE-android.apk**](https://github.com/abdul-rafay-mirza/ironwave/releases/latest) | Download the APK, allow **Install unknown apps** when prompted, install and open **IRONWAVE**. True native C + raylib build (Android NDK, arm64-v8a + x86_64) running directly on OpenGL ES — no WebView, no browser, works offline with the same rail-based touch controls. |
+| 🤖 **Android 7.0+** | [**IRONWAVE-android.apk**](https://github.com/abdul-rafay-mirza/ironwave/releases/latest) | Download the APK, allow **Install unknown apps** when prompted, install and open **IRONWAVE**. True native C + raylib build (Android NDK, arm64-v8a + x86_64) running directly on OpenGL ES — fills the screen edge-to-edge, works offline, with translucent touch controls placed above the HUD so the minimap and weapons panel stay visible. |
 | 🪟 **Windows 10/11** | [**IRONWAVE-windows-x86_64.zip**](https://github.com/abdul-rafay-mirza/ironwave/releases/latest) | Unzip, keep the `assets` folder beside `IRONWAVE.exe`, then double-click `IRONWAVE.exe`. |
 | 🐧 **Linux — Flatpak (any distro)** | [**IRONWAVE-x86_64.flatpak**](https://github.com/abdul-rafay-mirza/ironwave/releases/latest) | `flatpak install --user ./IRONWAVE-x86_64.flatpak`, then launch **IRONWAVE** from your app menu or `flatpak run io.github.ironwave.IRONWAVE`. |
 | 🐧 **Arch / CachyOS / Manjaro** | [**ironwave-1.0.0-1-x86_64.pkg.tar.zst**](https://github.com/abdul-rafay-mirza/ironwave/releases/latest) | `sudo pacman -U ./ironwave-1.0.0-1-x86_64.pkg.tar.zst`, then launch **IRONWAVE** or run `ironwave`. Raylib is statically linked. |
