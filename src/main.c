@@ -34,6 +34,9 @@ EM_JS(int, WebTouchConsume, (int idx), {
 EM_JS(void, WebSetUiMode, (int inGame), {
     if (document.body) document.body.classList.toggle('in-game', !!inGame);
 });
+EM_JS(void, WebRequestFullscreen, (void), {
+    if (typeof window.__iwToggleFullscreen === 'function') window.__iwToggleFullscreen();
+});
 #else
 static inline float WebTouchGet(int idx) { (void)idx; return 0.0f; }
 static inline int WebTouchConsume(int idx) { (void)idx; return 0; }
@@ -2760,7 +2763,12 @@ static void UpdateFullscreenHotkeys(void) {
     }
     if (shiftEnter || altEnter) fsConsumedEnter = true;
     if (f11 || shiftEnter || altEnter || click) {
+#if defined(PLATFORM_WEB)
+        /* The browser requires its own Fullscreen API; the HTML shell owns it. */
+        WebRequestFullscreen();
+#else
         ToggleAppFullscreen();
+#endif
         PlaySfx(SFX_UI_CLICK, 1.02f);
     }
 }

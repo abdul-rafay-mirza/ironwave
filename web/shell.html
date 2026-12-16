@@ -268,6 +268,7 @@
       window.AudioContext = WrappedAC;
       if (window.webkitAudioContext) window.webkitAudioContext = WrappedAC;
     }
+    window.__iwRuntimeReady = false;
     var audioBtn = document.getElementById('btn-audio');
     function refreshAudioBtn() {
       var anySuspended = audioContexts.some(function (c) { return c.state === 'suspended'; });
@@ -310,14 +311,32 @@
     });
 
     var fsBtn = document.getElementById('btn-fullscreen');
-    fsBtn.addEventListener('click', function () {
-      if (!document.fullscreenElement) {
-        if (stage.requestFullscreen) stage.requestFullscreen();
-        else if (stage.webkitRequestFullscreen) stage.webkitRequestFullscreen();
-      } else if (document.exitFullscreen) {
-        document.exitFullscreen();
+    window.__iwToggleFullscreen = function () {
+      try {
+        if (!document.fullscreenElement) {
+          if (stage.requestFullscreen) {
+            var p = stage.requestFullscreen();
+            if (p && p.catch) p.catch(function () {});
+          } else if (stage.webkitRequestFullscreen) {
+            stage.webkitRequestFullscreen();
+          }
+        } else if (document.exitFullscreen) {
+          var q = document.exitFullscreen();
+          if (q && q.catch) q.catch(function () {});
+        }
+      } catch (e) { /* fullscreen requires a user gesture in most browsers */ }
+    };
+    fsBtn.addEventListener('click', window.__iwToggleFullscreen);
+    // Handle F11 and Shift+Enter directly in the keydown gesture (browsers only allow
+    // fullscreen from a user gesture). Capture phase prevents duplicate C-side toggles
+    // and stops Shift+Enter from activating menu buttons.
+    window.addEventListener('keydown', function (e) {
+      if (e.key === 'F11' || (e.shiftKey && e.key === 'Enter')) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!e.repeat) window.__iwToggleFullscreen();
       }
-    });
+    }, true);
     document.addEventListener('fullscreenchange', function () {
       fsBtn.textContent = document.fullscreenElement ? 'EXIT FULLSCREEN' : 'FULLSCREEN';
       focusGame();
@@ -326,6 +345,8 @@
     var queryParams = new URLSearchParams(location.search);
     var Module = {
       canvas: canvas,
+      // Compatibility shim: raylib's web ToggleFullscreen expects this helper on Module.
+      requestFullscreen: function () { if (window.__iwToggleFullscreen) window.__iwToggleFullscreen(); },
       ENV: {
         // Optional QA/debug query flags, e.g. ?bot=1&god=1&wave=5&botpick=0&mute=1
         IRONWAVE_AUTOSTART: queryParams.get('autostart') || '',
@@ -369,6 +390,7 @@
         Module.setStatus(left ? 'PREPARING (' + (this.totalDependencies - left) + '/' + this.totalDependencies + ')' : '');
       },
       onRuntimeInitialized: function () {
+        window.__iwRuntimeReady = true;
         barEl.style.width = '100%';
         statusEl.textContent = 'READY';
         setTimeout(function () { overlay.classList.add('hidden'); focusGame(); }, 320);
@@ -376,9 +398,16 @@
     };
     window.Module = Module;
     window.addEventListener('error', function (e) {
-      overlay.classList.remove('hidden');
-      overlay.classList.add('error');
-      statusEl.textContent = 'FAILED TO LOAD — ' + (e.message || 'SEE BROWSER CONSOLE');
+      // Only treat errors during startup as fatal. Once the game is running,
+      // report recoverable JS errors as a toast instead of covering the canvas.
+      if (!window.__iwRuntimeReady) {
+        overlay.classList.remove('hidden');
+        overlay.classList.add('error');
+        statusEl.textContent = 'FAILED TO LOAD — ' + (e.message || 'SEE BROWSER CONSOLE');
+      } else {
+        console.error('IRONWAVE runtime error:', e.message || e);
+        try { toast('RECOVERED FROM A MINOR ERROR — SEE CONSOLE'); } catch (err) {}
+      }
     });
     Module.setStatus('DOWNLOADING...');
   })();
