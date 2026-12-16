@@ -288,6 +288,10 @@
     setInterval(refreshAudioBtn, 800);
 
     var canvas = document.getElementById('canvas');
+    try {
+      var webglProbe = document.createElement('canvas');
+      if (!(webglProbe.getContext('webgl2') || webglProbe.getContext('webgl'))) window.__iwNoWebGL = true;
+    } catch (e) { window.__iwNoWebGL = true; }
     var stage = document.getElementById('stage');
     var overlay = document.getElementById('overlay');
     var statusEl = document.getElementById('status');
@@ -392,6 +396,13 @@
       onRuntimeInitialized: function () {
         window.__iwRuntimeReady = true;
         barEl.style.width = '100%';
+        if (window.__iwNoWebGL) {
+          // Firefox/LibreWolf with WebGL disabled still "loads" the wasm, but nothing can draw.
+          overlay.classList.remove('hidden');
+          overlay.classList.add('error');
+          statusEl.innerHTML = 'WEBGL IS DISABLED IN THIS BROWSER.<br>ENABLE WEBGL / HARDWARE ACCELERATION IN SETTINGS (OR ABOUT:CONFIG) OR USE ANOTHER BROWSER.';
+          return;
+        }
         statusEl.textContent = 'READY';
         setTimeout(function () { overlay.classList.add('hidden'); focusGame(); }, 320);
       }
@@ -416,8 +427,14 @@
 <script>
   (function () {
     var params = new URLSearchParams(location.search);
-    var touchCapable = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0) ||
-      (window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+    // Note: desktop Firefox/LibreWolf expose "ontouchstart" in window even without a
+    // touchscreen, so only enable touch controls for real coarse pointers / touch points
+    // (or explicitly with ?touch=1 for testing).
+    var coarsePointer = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+    var finePointer = !!(window.matchMedia && window.matchMedia('(pointer: fine)').matches);
+    // Headless/desktop Firefox builds can report maxTouchPoints > 0 even with a mouse, so
+    // require a coarse primary pointer (or no fine pointer at all) unless ?touch=1 is given.
+    var touchCapable = coarsePointer || (!finePointer && (navigator.maxTouchPoints || 0) > 0);
     if (touchCapable || params.get('touch') === '1') document.body.classList.add('touch-mode');
 
     var canvas = document.getElementById('canvas');
