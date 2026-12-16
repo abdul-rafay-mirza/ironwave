@@ -1,11 +1,16 @@
 #!/usr/bin/env bash
-# Build the IRONWAVE Android APK (WebView wrapper around the hosted web build).
+# Build the IRONWAVE Android APK (offline fullscreen WebView app with the complete
+# web build bundled inside assets/web and served from a loopback asset server).
 #
 #   packaging/build_android.sh [--skip-sdk]
 #
 # Output:
 #   dist/IRONWAVE-android.apk
 #   dist/IRONWAVE-android.apk.sha256
+#
+# The bundled web build is taken from web/build/ (built by ./web/build.sh with
+# Emscripten). If web/build/index.html is missing and emcc is on PATH, the script
+# runs ./web/build.sh automatically; otherwise build the web version first.
 #
 # Uses ONLY tools from an already-installed Android SDK (never downloads the SDK):
 #   aapt2, d8, zipalign, apksigner   +   JDK javac, keytool, jar/python3
@@ -201,6 +206,26 @@ if [ ! -f "$KEYSTORE" ]; then
     chmod 600 "$KEYSTORE"
 fi
 
+# --- 4b. Stage the bundled web build into APK assets -----------------------
+APP_ASSETS="$APP_DIR/assets"
+WEB_STAGE="$APP_ASSETS/web"
+if [ ! -f "$ROOT/web/build/index.html" ] || [ ! -f "$ROOT/web/build/index.wasm" ] || [ ! -f "$ROOT/web/build/index.data" ]; then
+    if command -v emcc >/dev/null 2>&1; then
+        log "web/build missing — running web/build.sh"
+        "$ROOT/web/build.sh"
+    else
+        die "Missing web/build/index.{html,js,wasm,data}. Run ./web/build.sh (Emscripten) before building the APK."
+    fi
+fi
+log "Staging bundled web build into APK assets/web"
+rm -rf "$WEB_STAGE"
+mkdir -p "$WEB_STAGE"
+cp -R "$ROOT/web/build/." "$WEB_STAGE/"
+# touch.css is linked by index.html; make sure it is present even if the build output predates it.
+[ -f "$WEB_STAGE/touch.css" ] || cp "$ROOT/web/touch.css" "$WEB_STAGE/touch.css"
+[ -f "$WEB_STAGE/index.html" ] || die "web/build/index.html missing after staging"
+du -sh "$WEB_STAGE"
+
 # --- 5. Compile + link resources -------------------------------------------
 log "aapt2 compile"
 "$BUILD_TOOLS/aapt2" compile --dir "$BUILD_DIR/res" -o "$BUILD_DIR/res.zip"
@@ -210,6 +235,7 @@ log "aapt2 link"
     -o "$BUILD_DIR/base.apk" \
     -I "$ANDROID_JAR" \
     --manifest "$MANIFEST" \
+    -A "$APP_ASSETS" \
     -R "$BUILD_DIR/res.zip" \
     --java "$BUILD_DIR/gen" \
     --min-sdk-version "$MIN_SDK" \

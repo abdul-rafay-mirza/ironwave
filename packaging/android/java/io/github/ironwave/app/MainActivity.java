@@ -36,23 +36,24 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.io.IOException;
 import java.util.Locale;
 
 /**
- * IRONWAVE Android wrapper.
+ * IRONWAVE for Android.
  *
- * A single fullscreen, landscape-locked WebView around the hosted mobile web
- * build of the game. The APK is an online shell: it ships no native game code
- * and mirrors https://abdul-rafay-mirza.github.io/ironwave/play/.
+ * A single fullscreen, landscape-locked WebView that plays the bundled mobile web
+ * build of the game from assets/web/ through a loopback-only local asset server.
+ * The APK is self-contained and works offline: no internet connection is needed
+ * to play. External links (source / desktop downloads) open in the system browser.
  */
 public class MainActivity extends Activity {
 
     private static final String TAG = "IRONWAVE";
 
-    /** Hosted mobile web build (GitHub Pages). */
-    static final String GAME_URL = "https://abdul-rafay-mirza.github.io/ironwave/play/";
-    private static final String ALLOWED_HOST = "abdul-rafay-mirza.github.io";
-    private static final String ALLOWED_PATH_PREFIX = "/ironwave/";
+    /** Loopback server that serves the bundled web build from assets/web/. */
+    private AssetServer assetServer;
+    private String gameUrl;
 
     private static final int BG = 0xFF0F0D16;
     private static final int INK = 0xFF14121C;
@@ -227,9 +228,23 @@ public class MainActivity extends Activity {
 
     private void loadGame() {
         hideError();
-        if (webView != null) {
-            webView.loadUrl(GAME_URL);
+        if (webView == null) {
+            return;
         }
+        if (gameUrl == null) {
+            try {
+                if (assetServer == null) {
+                    assetServer = new AssetServer(getAssets());
+                }
+                assetServer.start();
+                gameUrl = assetServer.getUrl();
+            } catch (IOException e) {
+                String msg = e.getMessage() == null ? "LOCAL ASSET SERVER FAILED" : e.getMessage();
+                showError("ERR_ASSETS", msg);
+                return;
+            }
+        }
+        webView.loadUrl(gameUrl);
     }
 
     private void showError(String code, String description) {
@@ -261,18 +276,14 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** True for the hosted game over HTTPS (stays inside the WebView). */
-    private static boolean isGameUri(Uri uri) {
-        if (uri == null) {
+    /** True for URLs served by this app's own loopback asset server. */
+    private boolean isGameUri(Uri uri) {
+        if (uri == null || assetServer == null || assetServer.getPort() <= 0) {
             return false;
         }
-        String scheme = uri.getScheme();
-        String host = uri.getHost();
-        String path = uri.getPath();
-        return "https".equalsIgnoreCase(scheme)
-                && ALLOWED_HOST.equalsIgnoreCase(host)
-                && path != null
-                && path.startsWith(ALLOWED_PATH_PREFIX);
+        return "http".equalsIgnoreCase(uri.getScheme())
+                && "127.0.0.1".equals(uri.getHost())
+                && uri.getPort() == assetServer.getPort();
     }
 
     /**
@@ -287,7 +298,7 @@ public class MainActivity extends Activity {
             return false;
         }
         // Everything else: only HTTPS links leave the app (SOURCE / DOWNLOAD etc.
-        // open in the system browser). http:, intent:, file:, javascript: are blocked.
+        // open in the system browser). Other http:, intent:, file:, javascript: are blocked.
         if ("https".equalsIgnoreCase(uri.getScheme())) {
             openExternal(uri);
         }
@@ -359,14 +370,14 @@ public class MainActivity extends Activity {
 
         @Override
         public void onPageStarted(WebView view, String url, Bitmap favicon) {
-            if (url != null && url.startsWith(GAME_URL)) {
+            if (url != null && isGameUri(Uri.parse(url))) {
                 hideError();
             }
         }
 
         @Override
         public void onPageFinished(WebView view, String url) {
-            if (url != null && url.startsWith(GAME_URL)) {
+            if (url != null && isGameUri(Uri.parse(url))) {
                 hideError();
             }
         }
@@ -383,7 +394,7 @@ public class MainActivity extends Activity {
         @SuppressWarnings("deprecation")
         @Override
         public void onReceivedError(WebView view, int errorCode, String description, String failingUrl) {
-            if (failingUrl != null && failingUrl.startsWith(GAME_URL)) {
+            if (failingUrl != null && isGameUri(Uri.parse(failingUrl))) {
                 showError(errorName(errorCode), description == null ? "" : description);
             }
         }
@@ -513,6 +524,11 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (assetServer != null) {
+            assetServer.stop();
+            assetServer = null;
+        }
+        gameUrl = null;
         if (webView != null) {
             ViewGroup parent = (ViewGroup) webView.getParent();
             if (parent != null) {
