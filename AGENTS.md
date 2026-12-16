@@ -128,6 +128,17 @@ make verify-audio verify-sprites
     weapons panel and minimap must never be covered by touch controls.
   - Do not break non-web compilation: guard Emscripten-specific code with
     `#if defined(PLATFORM_WEB)` and provide native stubs.
+- **Native Android (`PLATFORM_ANDROID`)**: the app in `packaging/android-native/` is the
+  true native raylib build (NDK `NativeActivity`, no Java, no WebView, no INTERNET
+  permission), compiled for arm64-v8a + x86_64 by `.github/workflows/android-native.yml`
+  on GitHub Actions. Android-specific code in `src/main.c` is guarded by
+  `#if defined(PLATFORM_ANDROID)`: ResolveAssetPath returns relative `assets/...` paths
+  (raylib reads them via AAssetManager), save path uses the app's internal data dir,
+  `InputMouse*` wrappers fuse raylib mouse with synthetic viewport touches for menus and
+  upgrade cards, `TouchPlayMode` enables auto-aim/auto-fire, and a native touch layer
+  reserves left/right rails outside the 16:9 gameViewport for the joystick and
+  SWAP/GUN/DASH/II buttons (drawn in native window coordinates only during `ST_PLAYING`).
+  The Android CI workflow also runs an emulator smoke test and uploads screenshots.
 - **Assets**: never hardcode relative `fopen`/`FileExists` paths. Always use
   `ResolveAssetPath()` (searches CWD, exe dir/parents, `<exeDir>/../share/ironwave/`,
   `/usr/share/ironwave/`, `/usr/local/share/ironwave/`, `/app/share/ironwave/`, and the

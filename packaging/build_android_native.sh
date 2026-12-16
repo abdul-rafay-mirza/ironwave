@@ -270,7 +270,7 @@ done
 RES_BUILD="$BUILD_DIR/res"
 mkdir -p "$RES_BUILD"
 cp -R "$APP_DIR/res/." "$RES_BUILD/"
-for d in "$ROOT"/packaging/android/res/mipmap-*; do
+for d in "$ROOT"/packaging/android-native/res/mipmap-*; do
     [ -d "$d" ] || continue
     cp -R "$d" "$RES_BUILD/"
 done

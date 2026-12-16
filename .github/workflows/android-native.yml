@@ -29,7 +29,6 @@ on:
       - 'assets/**'
       - 'packaging/android-native/**'
       - 'packaging/build_android_native.sh'
-      - 'packaging/android/res/**'
       - '.github/workflows/android-native.yml'
 
 permissions:

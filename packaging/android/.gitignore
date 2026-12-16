@@ -1,4 +1,0 @@
-# Android build scratch + local signing keystore (never commit the private key)
-.build/
-keystore/
-assets/

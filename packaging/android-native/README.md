@@ -15,7 +15,7 @@ permission**. Fully offline.
 GitHub Actions workflow: `.github/workflows/android-native.yml`
 
 ```
-gh workflow run android-native.yml --ref android-native
+gh workflow run android-native.yml --ref main
 gh run watch
 gh run download <run-id> -n IRONWAVE-android-native-apk -D android-native-artifact
 ```
@@ -38,7 +38,7 @@ Android SDK + NDK:
 ## Layout
 
 - `AndroidManifest.xml` — NativeActivity manifest (`android.app.lib_name=ironwave`)
-- `res/` — theme + app name; launcher mipmaps are taken from `packaging/android/res/mipmap-*`
+- `res/` — theme + app name + launcher mipmaps (`mipmap-*`, generated from `assets/icon.png`)
 - `native_app_glue/` — vendored AOSP `android_native_app_glue.c/.h` (Apache-2.0),
   used only if the NDK no longer ships `sources/android/native_app_glue`
 - `emu_smoke_test.sh` — emulator install/launch/tap/screenshot/logcat check
