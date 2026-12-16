@@ -5,7 +5,9 @@ You are the last foundry knight in the Cog-7 district. The clockwork swarm is fl
 arena in endless waves: grab a new gun from supply crates, stack upgrades after every wave,
 dash through bullet patterns, and scrap **The Foreman** every fifth wave.
 
-Free and open source under the MIT License. Windows and Linux builds are below.
+Free and open source under the MIT License. Windows and Linux builds are below — or
+**play it right in your browser** (desktop + touch controls) at
+<https://abdul-rafay-mirza.github.io/ironwave/play/>.
 
 ---
 
@@ -77,7 +79,10 @@ Needs a C11 compiler, `make`, `pkg-config` and raylib 6.x. See the README for de
   Windows, `~/.local/share/ironwave/ironwave.sav` for the tarball/native build, and
   `~/.var/app/io.github.ironwave.IRONWAVE/data/ironwave/ironwave.sav` for the Flatpak.
 - **Single-player, mouse + keyboard only** (no gamepad support). No online play.
-- A browser (WebAssembly) build is **not** included in this release.
+- A browser (WebAssembly) build is available on the
+  [landing page](https://abdul-rafay-mirza.github.io/ironwave/) (at `/play/`) rather than as a
+  release asset. It needs a modern desktop or mobile browser; the first load fetches about
+  13 MB of assets.
 
 ## License
 

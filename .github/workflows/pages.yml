@@ -1,19 +1,27 @@
-name: Deploy landing page (GitHub Pages)
+name: Deploy site (GitHub Pages)
 
-# Publishes the static landing/download page in site/ to GitHub Pages.
+# Publishes the IRONWAVE web presence to GitHub Pages:
+#   /        -> the static landing/download page from site/
+#   /play/   -> the WebAssembly browser build produced by web/build.sh (if available)
 #
 # One-time setup (see docs/PUBLISHING.md, "GitHub Pages bonus"):
 #   Repository Settings -> Pages -> Build and deployment -> Source: GitHub Actions
 # (GitHub's "Deploy from a branch" option only offers / or /docs, which is why
-# this workflow deploys the site/ folder through Actions instead.)
+# this workflow deploys site/ + the web build through Actions instead.)
 #
-# After setup, every push to main that touches site/ redeploys the page.
+# If web/build.sh is missing or the Emscripten build fails, the landing page is
+# still deployed without /play/; site/index.html hides its "Play in browser"
+# button automatically when /play/ is not present.
 
 on:
   push:
     branches: [main]
     paths:
       - 'site/**'
+      - 'web/**'
+      - 'src/**'
+      - 'assets/**'
+      - 'Makefile'
       - '.github/workflows/pages.yml'
   workflow_dispatch:
 
@@ -27,24 +35,66 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  build:
+    name: Build landing page + browser game
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Emscripten (emcc)
+        uses: mymindstorm/setup-emsdk@v16
+        with:
+          # web/build.sh uses emcc/em++ to compile the WebAssembly build. If the
+          # web build needs a specific SDK release, pin it here (e.g. '4.0.0').
+          version: latest
+
+      - name: Build browser game (WebAssembly)
+        id: web
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          if [ ! -f web/build.sh ]; then
+            echo "::warning title=Browser build skipped::web/build.sh was not found; deploying the landing page without the playable browser build."
+            exit 0
+          fi
+          chmod +x web/build.sh
+          ./web/build.sh
+          ls -la web/build
+          test -f web/build/index.html
+          ls web/build/*.wasm >/dev/null
+
+      - name: Assemble Pages site
+        env:
+          WEB_BUILD_OUTCOME: ${{ steps.web.outcome }}
+        run: |
+          set -euo pipefail
+          rm -rf _site
+          mkdir -p _site
+          cp -r site/. _site/
+          if [ "$WEB_BUILD_OUTCOME" = "success" ] && [ -f web/build/index.html ] && ls web/build/*.wasm >/dev/null 2>&1; then
+            mkdir -p _site/play
+            cp -r web/build/. _site/play/
+            echo "Included WebAssembly build at /play/ ($(du -sh _site/play | cut -f1))"
+          else
+            echo "::warning title=Browser build unavailable::Deploying the landing page only; the 'Play in browser' button stays hidden until a web build succeeds."
+          fi
+          find _site -maxdepth 2 -type f | sort | head -n 40
+          du -sh _site
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+
   deploy:
-    name: Deploy site/
+    name: Deploy to GitHub Pages
+    needs: build
     runs-on: ubuntu-latest
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      - name: Configure Pages
-        uses: actions/configure-pages@v6
-
-      - name: Upload site/ as Pages artifact
-        uses: actions/upload-pages-artifact@v5
-        with:
-          path: site
-
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v5

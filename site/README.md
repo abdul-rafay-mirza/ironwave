@@ -41,12 +41,37 @@ filenames. The page is fully static: unauthenticated GitHub API calls are limite
 per IP. If the limit is hit (or there is no release yet), the page degrades gracefully to
 plain links to the latest release page instead of showing broken buttons.
 
+## Play in browser button
+
+`index.html` also contains a **Play in browser** button (and a "Play online" nav link) that
+points at `./play/`. Both are `hidden` by default and are revealed by a small script only when
+`play/index.html` exists next to the landing page (checked with a `HEAD` request over HTTP).
+On GitHub Pages, `.github/workflows/pages.yml` builds the WebAssembly game with
+`./web/build.sh` and publishes it under `/play/`, so the button appears automatically on the
+live site; on a plain `site/` preview or `file://` it stays hidden and no broken link is shown.
+
 ## Deployment
 
-The workflow `.github/workflows/pages.yml` deploys this folder to GitHub Pages. One-time setup:
+The workflow `.github/workflows/pages.yml` deploys this folder **and** the WebAssembly browser
+build (`web/build.sh` → `web/build/`, published at `/play/`) to GitHub Pages. One-time setup:
 
 1. Repository **Settings → Pages → Build and deployment → Source: GitHub Actions**.
-2. Push to `main` (touching `site/`) or run the workflow manually.
+2. Push to `main` (touching `site/`, `web/`, `src/`, `assets/` or `Makefile`) or run the
+   **Deploy site (GitHub Pages)** workflow manually.
+
+The workflow assembles `_site/` from `site/` plus `web/build/` → `_site/play/` and uploads
+that. If the web build is missing or fails, the landing page is still deployed without
+`/play/` and the Play button stays hidden.
+
+To preview the assembled result locally:
+
+```bash
+./web/build.sh
+rm -rf /tmp/ironwave-site && mkdir -p /tmp/ironwave-site/play
+cp -r site/. /tmp/ironwave-site/
+cp -r web/build/. /tmp/ironwave-site/play/
+python3 -m http.server 8000 --directory /tmp/ironwave-site
+```
 
 See [`docs/PUBLISHING.md`](../docs/PUBLISHING.md) → "GitHub Pages bonus" for the full walkthrough
 and troubleshooting.

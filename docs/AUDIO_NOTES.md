@@ -1,3 +1,5 @@
+> **AI disclosure:** IRONWAVE's audio (music + SFX) is AI-generated: it was synthesized with the Python/numpy script `tools/gen_audio.py` by an AI agent. No human composed or recorded these tracks.
+
 # IRONWAVE Audio & Fullscreen Notes
 
 ## Root cause of "I can't hear anything"

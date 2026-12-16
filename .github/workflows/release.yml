@@ -14,11 +14,13 @@ name: Release
 #   IRONWAVE-linux-x86_64.tar.gz
 #   SHA256SUMS.txt
 #
-# Requires the Flatpak manifest at packaging/flatpak/io.github.ironwave.IRONWAVE.yml
-# and the vendored packaging/vendor/raylib-6.2.tar.gz. If Flatpak packaging is
-# not ready, delete the `flatpak` job and remove it from `release.needs` (see
-# docs/PUBLISHING.md, "Skipping the Flatpak job"). The release step downloads
-# and uploads `IRONWAVE-*` files, so it adapts to whichever packages exist.
+# The Flatpak job requires the manifest at
+# packaging/flatpak/io.github.ironwave.IRONWAVE.yml. The raylib 6.2 source
+# tarball it references (packaging/vendor/raylib-6.2.tar.gz) is gitignored, so
+# the `vendor-raylib` job downloads and checksum-verifies it on every run and
+# hands it to the Flatpak build. If Flatpak packaging is not ready, delete the
+# `vendor-raylib` and `flatpak` jobs and remove them from `release.needs` (see
+# docs/PUBLISHING.md, "Skipping the Flatpak job").
 
 on:
   push:
@@ -44,6 +46,9 @@ concurrency:
 
 env:
   RAYLIB_VERSION: '6.2'
+  # sha256 of https://github.com/raysan5/raylib/archive/refs/tags/6.2.tar.gz
+  # (same tarball as packaging/vendor/raylib-6.2.tar.gz and the Flatpak manifest).
+  RAYLIB_SOURCE_SHA256: df7a13129b1bec9e73a6962efff170beba310ee6eab8f94cd000b7316b4db5ee
   FLATPAK_MANIFEST: packaging/flatpak/io.github.ironwave.IRONWAVE.yml
 
 jobs:
@@ -252,17 +257,46 @@ jobs:
           if-no-files-found: error
 
   # ---------------------------------------------------------------------------
+  # Fetch the raylib source tarball that the Flatpak manifest references as a
+  # local archive (packaging/vendor/raylib-6.2.tar.gz). That folder is
+  # gitignored (the tarball is ~51 MB), so CI downloads it from GitHub,
+  # verifies its SHA-256, and passes it to the flatpak job as an artifact.
+  # ---------------------------------------------------------------------------
+  vendor-raylib:
+    name: Fetch raylib source for Flatpak
+    needs: prepare
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download and verify raylib ${{ env.RAYLIB_VERSION }} source
+        run: |
+          set -euo pipefail
+          mkdir -p packaging/vendor
+          curl -fsSL --retry 5 --retry-delay 5 \
+            -o "packaging/vendor/raylib-${RAYLIB_VERSION}.tar.gz" \
+            "https://github.com/raysan5/raylib/archive/refs/tags/${RAYLIB_VERSION}.tar.gz"
+          echo "${RAYLIB_SOURCE_SHA256}  packaging/vendor/raylib-${RAYLIB_VERSION}.tar.gz" | sha256sum -c -
+          ls -la packaging/vendor/
+
+      - name: Upload raylib source artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: raylib-vendor
+          path: packaging/vendor/raylib-${{ env.RAYLIB_VERSION }}.tar.gz
+          if-no-files-found: error
+          retention-days: 5
+
+  # ---------------------------------------------------------------------------
   # Flatpak bundle -> IRONWAVE-x86_64.flatpak
   # Requires packaging/flatpak/io.github.ironwave.IRONWAVE.yml (runtime
-  # org.kde.Platform//6.11) and packaging/vendor/raylib-6.2.tar.gz (the
-  # manifest's archive source). Runs inside the official Flathub build
+  # org.kde.Platform//6.11) and packaging/vendor/raylib-6.2.tar.gz (supplied
+  # by the vendor-raylib job above). Runs inside the official Flathub build
   # container (flatpak-builder + Flathub remote + xvfb preinstalled), which is
   # the usage documented by flatpak/flatpak-github-actions. Keep the container
   # tag in sync with the runtime version in the manifest (kde-6.11 <-> 6.11).
   # ---------------------------------------------------------------------------
   flatpak:
     name: Flatpak bundle
-    needs: prepare
+    needs: [prepare, vendor-raylib]
     runs-on: ubuntu-latest
     container:
       image: ghcr.io/flathub-infra/flatpak-github-actions:kde-6.11
@@ -271,23 +305,24 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
+      - name: Place vendored raylib source for the manifest
+        uses: actions/download-artifact@v8
+        with:
+          name: raylib-vendor
+          path: packaging/vendor
+
       - name: Check Flatpak manifest and vendored raylib are present
         run: |
           set -euo pipefail
           if [ ! -f "$FLATPAK_MANIFEST" ]; then
-            echo "::error title=Missing Flatpak manifest::Expected '$FLATPAK_MANIFEST' but it was not found. Add the manifest (see packaging/README.md) or remove the 'flatpak' job and its reference in release.needs (see docs/PUBLISHING.md, 'Skipping the Flatpak job')."
+            echo "::error title=Missing Flatpak manifest::Expected '$FLATPAK_MANIFEST' but it was not found. Add the manifest (see packaging/README.md) or remove the 'vendor-raylib' and 'flatpak' jobs and their reference in release.needs (see docs/PUBLISHING.md, 'Skipping the Flatpak job')."
             exit 1
           fi
           # The manifest references ../vendor/raylib-6.2.tar.gz (relative to
-          # packaging/flatpak/) as an archive source, so the vendored tarball
-          # must be committed to the repository.
-          if ! grep -q 'raylib-6.2.tar.gz' "$FLATPAK_MANIFEST"; then
-            echo "::warning title=Manifest changed::The manifest no longer mentions raylib-6.2.tar.gz - skipping the vendored-tarball check."
-          elif [ ! -f packaging/vendor/raylib-6.2.tar.gz ]; then
-            echo "::error title=Missing vendored raylib tarball::packaging/flatpak/io.github.ironwave.IRONWAVE.yml references packaging/vendor/raylib-6.2.tar.gz, but that file is not in the repository. Commit it (about 51 MB, under GitHub's 100 MB file limit) or switch the manifest source to a url: + sha256: entry. See docs/PUBLISHING.md, 'Flatpak job'."
-            exit 1
-          fi
-          ls -la "$(dirname "$FLATPAK_MANIFEST")" packaging/vendor/raylib-6.2.tar.gz
+          # packaging/flatpak/) as an archive source. It arrived as the
+          # raylib-vendor artifact (checked out into packaging/vendor/).
+          test -s "packaging/vendor/raylib-${RAYLIB_VERSION}.tar.gz"
+          ls -la "$(dirname "$FLATPAK_MANIFEST")" packaging/vendor/
 
       - name: Build Flatpak bundle
         uses: flatpak/flatpak-github-actions/flatpak-builder@v6
@@ -320,7 +355,7 @@ jobs:
   # ---------------------------------------------------------------------------
   release:
     name: Publish GitHub Release
-    needs: [prepare, linux-native, windows, flatpak]
+    needs: [prepare, linux-native, windows, vendor-raylib, flatpak]
     runs-on: ubuntu-latest
     permissions:
       contents: write

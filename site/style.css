@@ -362,6 +362,33 @@ h1 .accent {
   font-size: 0.8rem;
 }
 
+/* "Play in browser" — only revealed by the script when ./play/ exists */
+.btn-play {
+  --btn-bg: var(--panel-2);
+  --btn-fg: var(--text);
+  --btn-edge: var(--amber-lo);
+  --btn-shadow: #09080d;
+  width: 100%;
+  margin-top: 0.9rem;
+}
+
+.btn-play:hover {
+  --btn-edge: var(--amber);
+}
+
+.btn-play .btn-os svg {
+  color: var(--cyan);
+}
+
+.btn-play .btn-meta {
+  color: var(--cyan);
+  opacity: 1;
+}
+
+[hidden] {
+  display: none !important;
+}
+
 .btn-sm {
   display: inline-flex;
   flex-direction: row;

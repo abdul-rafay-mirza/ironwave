@@ -31,6 +31,9 @@ EM_JS(int, WebTouchConsume, (int idx), {
     if (k && t[k]) { t[k] = 0; return 1; }
     return 0;
 });
+EM_JS(void, WebSetUiMode, (int inGame), {
+    if (document.body) document.body.classList.toggle('in-game', !!inGame);
+});
 #else
 static inline float WebTouchGet(int idx) { (void)idx; return 0.0f; }
 static inline int WebTouchConsume(int idx) { (void)idx; return 0; }
@@ -537,6 +540,19 @@ static bool WebTouchPulse(int idx) {
     return false;
 #endif
 }
+/* Tell the HTML shell when to show the on-screen touch controls (only while playing). */
+static void WebNotifyState(int state) {
+#if defined(PLATFORM_WEB)
+    static int last = -1;
+    int inGame = (state == ST_PLAYING) ? 1 : 0;
+    if (inGame != last) {
+        last = inGame;
+        WebSetUiMode(inGame);
+    }
+#else
+    (void)state;
+#endif
+}
 
 /* ------------------------------------------------------------------------- */
 /*  Asset path resolution                                                     */
@@ -581,7 +597,7 @@ static bool ResolveAssetPath(const char *rel, char *out, size_t outSize) {
     const char *appDir = GetApplicationDirectory();
     if (appDir && appDir[0]) snprintf(exeDir, sizeof(exeDir), "%s", appDir);
     else exeDir[0] = '\0';
-    static const char *prefixes[] = { "", "/..", "/../..", "/../share/ironwave/", "/../../share/ironwave/" };
+    static const char *prefixes[] = { "", "/../", "/../../", "/../share/ironwave/", "/../../share/ironwave/" };
     for (int i = 0; i < 5; ++i) {
         if (TryAssetCandidate(rel, exeDir, prefixes[i], out, outSize, true)) return true;
     }
@@ -782,6 +798,26 @@ static void InitSavePath(void) {
 #endif
     snprintf(saveFilePath, sizeof(saveFilePath), "%s", SAVE_FILE);
 }
+
+#if defined(PLATFORM_WEB)
+EM_JS(int, WebLoadSave, (char *buf, int maxLen), {
+    try {
+        var s = localStorage.getItem('ironwave_save_v1');
+        if (!s) return 0;
+        var arr = JSON.parse(s);
+        if (!arr || arr.length > maxLen) return 0;
+        for (var i = 0; i < arr.length; i++) HEAPU8[buf + i] = arr[i] & 255;
+        return arr.length;
+    } catch (e) { return 0; }
+});
+EM_JS(void, WebStoreSave, (const char *buf, int len), {
+    try {
+        var arr = [];
+        for (var i = 0; i < len; i++) arr.push(HEAPU8[buf + i]);
+        localStorage.setItem('ironwave_save_v1', JSON.stringify(arr));
+    } catch (e) {}
+});
+#endif
 
 static void LoadSave(void) {
 #if defined(PLATFORM_WEB)
@@ -1823,7 +1859,7 @@ static void UpdateEnemySpitter(Enemy *e, Vector2 toPlayer, float dist, float dt,
         e->vel = V2(0, 0);
         if (e->stateTimer <= 0.0f) {
             float dmg = 9.0f * EnemyDmgScale() * (e->elite ? 1.25f : 1.0f);
-            float bspeed = 132.0f + (float)bossTier * 4.0f + fminf(30.0f, (float)wave * 0.8f);
+            float bspeed = 132.0f + fminf(34.0f, (float)wave * 0.9f);
             if (e->elite) {
                 Vector2 base = V2Norm(toPlayer);
                 for (int k = -1; k <= 1; ++k) {
@@ -2750,7 +2786,7 @@ static void TogglePause(void) {
 static void RequestQuit(void) {
 #if defined(PLATFORM_WEB)
     /* A browser tab cannot be closed by script; reloading returns to the title screen. */
-    EM_ASM({ if (typeof window !== 'undefined' && window.location) window.location.reload(); });
+    emscripten_run_script("if (typeof window !== 'undefined' && window.location) window.location.reload();");
 #else
     appShouldQuit = true;
 #endif
@@ -2822,8 +2858,7 @@ static void UpdateUpgrade(float dt) {
     upgradeHover = hov;
 
     if (upgradeInputDelay > 0.0f) return;
-    if (bot.enabled) {
-        if (!bot.autoPick) return; /* QA screenshot mode: hold the upgrade overlay */
+    if (bot.enabled && bot.autoPick) {
         bot.upgradeDelay -= dt;
         if (bot.upgradeDelay <= 0.0f) {
             bot.upgradeDelay = 0.20f;
@@ -2831,6 +2866,7 @@ static void UpdateUpgrade(float dt) {
         }
         return;
     }
+    /* With IRONWAVE_BOT_PICK=0 the bot holds the overlay but manual keys/clicks still work. */
     if (IsKeyPressed(KEY_ONE) || IsKeyPressed(KEY_KP_1)) PickUpgrade(0);
     else if (IsKeyPressed(KEY_TWO) || IsKeyPressed(KEY_KP_2)) PickUpgrade(1);
     else if (IsKeyPressed(KEY_THREE) || IsKeyPressed(KEY_KP_3)) PickUpgrade(2);
@@ -2855,7 +2891,8 @@ static void UpdatePaused(float dt) {
         int idx = audioState.currentMusic;
         if (idx >= 0 && audioState.musicOk[idx]) ResumeMusicStream(audioState.music[idx]);
         StartRun();
-    } else if ((IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && m == 3) || IsKeyPressed(KEY_Q)) {
+    } else if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && m == 3) {
+        if (score > 0 || kills > 0) SaveRunBest();
         int idx = audioState.currentMusic;
         if (idx >= 0 && audioState.musicOk[idx]) { StopMusicStream(audioState.music[idx]); }
         audioState.currentMusic = -1;
@@ -4138,7 +4175,8 @@ static void DrawHud(void) {
     if (hintTimer > 0.0f && gameState == ST_PLAYING && !bot.enabled) {
         float a = Clampf(hintTimer, 0.0f, 1.0f);
         DrawPanelBox(224, 338, 320, 15, FadeC(C_PANEL, a * 0.92f), FadeC(C_BORDER, a), FadeC(C_AMBER, a));
-        DrawTextPxCentered("WASD MOVE  LMB FIRE  SPACE DASH  E TAKE GUN  Q SWAP", 384.0f, 342.0f, 1, FadeC(C_CREAM, a * 0.92f));
+        if (webTouchActive) DrawTextPxCentered("JOYSTICK MOVE  //  AUTO-AIM FIRE  //  DASH  //  GUN  //  SWAP", 384.0f, 342.0f, 1, FadeC(C_CREAM, a * 0.92f));
+        else DrawTextPxCentered("WASD MOVE  LMB FIRE  SPACE DASH  E TAKE GUN  Q SWAP", 384.0f, 342.0f, 1, FadeC(C_CREAM, a * 0.92f));
     }
 
     /* ---- debug overlay (F3) ---- */
@@ -4155,7 +4193,7 @@ static void DrawHud(void) {
 }
 
 static void DrawCrosshair(void) {
-    if (bot.enabled) return;
+    if (bot.enabled || webTouchActive) return; /* touch mode uses auto-aim; hide the mouse reticle */
     float mx = virtualMouse.x, my = virtualMouse.y;
     if (mx < -10 || mx > VW + 10 || my < -10 || my > VH + 10) return;
     Vector2 wp = V2Add(cameraTopLeft, virtualMouse);
@@ -4488,7 +4526,7 @@ static void DrawPauseOverlay(void) {
     uiMenuBtn = (Rectangle){ 240.0f, 151.0f, 160.0f, 21.0f };
     DrawButton(uiResumeBtn, "RESUME [ESC]", C_AMBER, true, PointInRect(virtualMouse, uiResumeBtn), 1);
     DrawButton(uiRestartBtn, "RESTART RUN [R]", C_CYAN, false, PointInRect(virtualMouse, uiRestartBtn), 1);
-    DrawButton(uiMenuBtn, "QUIT TO MENU [Q]", C_RED, false, PointInRect(virtualMouse, uiMenuBtn), 1);
+    DrawButton(uiMenuBtn, "QUIT TO MENU", C_RED, false, PointInRect(virtualMouse, uiMenuBtn), 1);
     uiFullscreenBtn = (Rectangle){ 414.0f, 44.0f, 106.0f, 14.0f };
     {
         bool hfs = PointInRect(virtualMouse, uiFullscreenBtn);
@@ -4520,7 +4558,7 @@ static void DrawPauseOverlay(void) {
     if (drawn == 0) DrawTextPx("NO UPGRADES YET - CLEAR A WAVE TO PICK ONE.", 128.0f, 218.0f, 1, C_MUTED);
     if (drawn > 14) { /* 7 rows fit in the panel; 13 upgrades max so this is just a safety net */ }
 
-    DrawTextPxCentered("ESC RESUME  R RESTART  Q QUIT TO MENU  M MUTE  F11 / SHIFT+ENTER FULLSCREEN", 320.0f, 328.0f, 1, C_MUTED);
+    DrawTextPxCentered("ESC RESUME  R RESTART  M MUTE  F11 / SHIFT+ENTER FULLSCREEN", 320.0f, 328.0f, 1, C_MUTED);
 }
 
 static void DrawGameOverOverlay(void) {
@@ -4720,7 +4758,7 @@ static void DrawMainMenu(void) {
     /* footer control strip */
     DrawPanelBox(24, 312, 592, 34, RGBA(13, 12, 22, 225), C_BORDER, C_AMBER);
     DrawTextPxCentered("WASD MOVE  //  MOUSE AIM + FIRE  //  SPACE DASH  //  E TAKE GUN  //  Q SWAP", 320.0f, 318.0f, 1, C_CREAM);
-    DrawTextPx("ESC PAUSE // M MUTE // F11 OR SHIFT+ENTER FULLSCREEN", 34.0f, 332.0f, 1, C_DIM);
+    DrawTextPx("ESC PAUSE // M MUTE // F11 / SHIFT+ENTER FULLSCREEN", 34.0f, 332.0f, 1, C_DIM);
     DrawTextPx("C + RAYLIB V1.0", 352.0f, 332.0f, 1, C_DIM);
     uiFullscreenBtn = (Rectangle){ 498.0f, 328.0f, 106.0f, 14.0f };
     {
@@ -4971,6 +5009,8 @@ static void GameFrame(void) {
             UpdateGameCamera(dt, false);
             break;
     }
+
+    WebNotifyState(gameState);
 
     BeginTextureMode(renderTarget);
     ClearBackground(C_DEEP);

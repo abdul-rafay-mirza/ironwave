@@ -1,11 +1,11 @@
 # IRONWAVE — Pixel Art Sprite Contract
 
-All sprites are authored for the game **IRONWAVE** using the project root
+All sprites are AI-generated for the game **IRONWAVE** using the project root
 `/home/rafay/Projects/ironwave`.
 
 ## Global rules
 - Format: PNG, RGBA 8-bit, transparent background (alpha 0 outside the sprite).
-- Style: crisp hand-placed pixel art with a 1px dark outline (near-black indigo `#14121c`).
+- Style: crisp AI-generated pixel art with a 1px dark outline (near-black indigo `#14121c`).
   No anti-aliasing, no blur, no soft shadows, no gradients that break the pixel grid.
 - Orientation: every character / enemy faces **RIGHT (+X)**. Guns for the player are
   drawn by the game code, so do NOT draw a gun on `player.png`.

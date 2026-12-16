@@ -5,7 +5,7 @@ IRONWAVE - pixel art sprite generator.
 Generates every sprite listed in docs/SPRITE_CONTRACT.md into assets/sprites/,
 writes assets/sprites/manifest.txt and renders docs/sprite_preview.png.
 
-All art is hand-placed pixel data (ASCII pixel maps) or exact-pixel procedural
+All art is AI-generated pixel data (ASCII pixel maps) or exact-pixel procedural
 construction on the integer pixel grid. No anti-aliasing, no blur, no gradient.
 Run:  python3 tools/gen_sprites.py
 """

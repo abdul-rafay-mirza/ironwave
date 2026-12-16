@@ -6,6 +6,7 @@
   <title>IRONWAVE — Play in your browser</title>
   <meta name="description" content="IRONWAVE: a top-down pixel-art arena wave shooter. Survive endless waves, grab guns, stack upgrades, scrap the Foreman. Play free in your browser.">
   <meta name="theme-color" content="#15121f">
+  <link rel="icon" type="image/png" href="icon.png">
   <style>
     :root {
       --ink: #14121c;
@@ -22,10 +23,11 @@
       --dim: #716a88;
     }
     * { box-sizing: border-box; }
-    html, body { margin: 0; min-height: 100%; background: var(--deep); color: var(--cream); }
+    html, body { margin: 0; height: 100%; background: var(--deep); color: var(--cream); }
     body {
       font-family: "Courier New", Courier, ui-monospace, monospace;
       letter-spacing: 0.06em;
+      height: 100vh; overflow: hidden;
       background:
         radial-gradient(1200px 600px at 50% -10%, rgba(255, 188, 74, 0.14), transparent 60%),
         radial-gradient(900px 500px at 90% 110%, rgba(78, 230, 211, 0.10), transparent 60%),
@@ -34,22 +36,22 @@
         var(--deep);
       display: flex;
       justify-content: center;
-      padding: 14px 14px 22px;
+      padding: 10px 14px;
     }
-    #app { width: min(1360px, 100%); display: flex; flex-direction: column; gap: 10px; }
+    #app { width: min(1360px, 100%); height: 100%; display: flex; flex-direction: column; gap: 8px; }
     header {
       display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
       padding: 2px 4px;
     }
     .brand { display: flex; align-items: center; gap: 12px; }
-    .brand img { width: 40px; height: 40px; image-rendering: pixelated; }
-    .brand .name { font-size: 20px; font-weight: 900; letter-spacing: 0.16em; color: var(--amber); text-shadow: 2px 2px 0 var(--ink); }
+    .brand img { width: 34px; height: 34px; image-rendering: pixelated; }
+    .brand .name { font-size: 17px; font-weight: 900; letter-spacing: 0.16em; color: var(--amber); text-shadow: 2px 2px 0 var(--ink); }
     .brand .tag { font-size: 10px; color: var(--cyan); letter-spacing: 0.18em; }
     .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
     button, a.btn {
-      font: inherit; font-size: 11px; font-weight: 700; letter-spacing: 0.12em;
+      font: inherit; font-size: 10px; font-weight: 700; letter-spacing: 0.1em;
       color: var(--cream); background: var(--panel); border: 1px solid var(--border);
-      padding: 9px 13px; cursor: pointer; text-decoration: none; text-transform: uppercase;
+      padding: 7px 11px; cursor: pointer; text-decoration: none; text-transform: uppercase;
       box-shadow: 3px 3px 0 rgba(0,0,0,0.45); transition: transform .08s ease, background .12s ease, color .12s ease;
       user-select: none;
     }
@@ -57,10 +59,10 @@
     button:active, a.btn:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 rgba(0,0,0,0.45); }
     a.btn.primary { background: var(--amber); color: var(--ink); border-color: var(--cream); }
     a.btn.primary:hover { background: var(--cream); }
-    .stage-wrap { display: flex; justify-content: center; }
+    .stage-wrap { display: flex; justify-content: center; align-items: center; flex: 1 1 auto; min-height: 0; }
     #stage {
       position: relative;
-      width: 100%;
+      width: min(100%, calc((100vh - 128px) * 16 / 9));
       max-width: 1280px;
       aspect-ratio: 16 / 9;
       background: #0a0910;
@@ -106,7 +108,7 @@
     #overlay.error #status { color: var(--red); }
     footer {
       display: flex; flex-wrap: wrap; gap: 8px 18px; justify-content: center; align-items: center;
-      padding: 10px 12px; background: rgba(20, 18, 28, 0.86); border: 1px solid var(--border);
+      flex: 0 0 auto; padding: 6px 12px; background: rgba(20, 18, 28, 0.86); border: 1px solid var(--border);
       font-size: 10px; color: var(--muted); line-height: 1.6;
     }
     footer b { color: var(--amber); font-weight: 700; }
@@ -123,6 +125,66 @@
       .brand .tag { display: none; }
       button, a.btn { padding: 8px 10px; font-size: 10px; }
       footer { font-size: 9px; gap: 4px 10px; }
+    }
+
+    /* ---- mobile touch controls (shown after body.touch-mode is set) ---- */
+    body.touch-mode { padding: 0; overflow: hidden; align-items: center; }
+    body.touch-mode #app { width: 100vw; height: 100vh; justify-content: center; gap: 0; }
+    body.touch-mode header, body.touch-mode footer { display: none; }
+    body.touch-mode .stage-wrap { flex: 1; align-items: center; }
+    body.touch-mode #stage {
+      width: min(100vw, calc(100vh * 16 / 9)); max-width: none; aspect-ratio: 16 / 9;
+      border: 0; box-shadow: none;
+    }
+    body.touch-mode.in-game #overlay { display: none; }
+    #touch { display: none; position: absolute; inset: 0; z-index: 6; pointer-events: none; touch-action: none; user-select: none; -webkit-user-select: none; }
+    body.touch-mode.in-game #touch { display: block; }
+    #stick-zone {
+      position: absolute; left: 0; bottom: 0; width: 42%; height: 64%;
+      pointer-events: auto; touch-action: none; display: flex; align-items: flex-end; justify-content: flex-start;
+    }
+    #stick-base {
+      position: relative; margin: 0 0 3.2% 4.5%;
+      width: clamp(84px, 15vw, 128px); height: clamp(84px, 15vw, 128px);
+      border-radius: 50%; border: 3px solid rgba(255, 188, 74, 0.75);
+      background: radial-gradient(circle, rgba(20,18,28,0.32) 0 34%, rgba(20,18,28,0.58) 35% 100%);
+      box-shadow: inset 0 0 0 2px rgba(20,18,28,0.65), 0 4px 0 rgba(0,0,0,0.35);
+    }
+    #stick-base::before, #stick-base::after {
+      content: ""; position: absolute; background: rgba(245,238,220,0.35);
+    }
+    #stick-base::before { left: 50%; top: 8%; bottom: 8%; width: 1px; }
+    #stick-base::after { top: 50%; left: 8%; right: 8%; height: 1px; }
+    #stick-nub {
+      position: absolute; left: 50%; top: 50%; width: 44%; height: 44%;
+      margin: -22% 0 0 -22%; border-radius: 50%;
+      background: radial-gradient(circle at 35% 30%, #ffe6a8, #ffbc4a 55%, #b9702e);
+      border: 3px solid #14121c; box-shadow: 0 3px 0 rgba(0,0,0,0.45);
+      will-change: transform;
+    }
+    #touch-buttons {
+      position: absolute; right: 2.2%; bottom: 3.2%; width: min(44%, 248px);
+      display: grid; grid-template-columns: 1fr 1fr 0.72fr; gap: 7px;
+      pointer-events: auto; touch-action: none;
+    }
+    .tbtn {
+      font: inherit; font-size: clamp(9px, 1.5vw, 13px); font-weight: 900; letter-spacing: 0.08em;
+      height: clamp(38px, 7vw, 54px); padding: 0 4px; border-radius: 6px;
+      color: var(--ink); background: rgba(78, 230, 211, 0.88); border: 2px solid var(--ink);
+      box-shadow: 0 3px 0 rgba(0,0,0,0.5); touch-action: none; opacity: 0.84;
+    }
+    .tbtn:active, .tbtn.pressed { transform: translateY(2px); box-shadow: 0 1px 0 rgba(0,0,0,0.5); opacity: 1; background: var(--cream); }
+    .tbtn.dash { grid-column: 1 / 4; background: rgba(255, 188, 74, 0.94); height: clamp(44px, 8vw, 60px); font-size: clamp(11px, 1.9vw, 16px); }
+    .tbtn.pause { background: rgba(245, 238, 220, 0.82); }
+    #rotate-hint {
+      display: none; position: fixed; top: 8px; left: 50%; transform: translateX(-50%);
+      z-index: 30; background: rgba(20, 18, 28, 0.88); color: var(--amber);
+      border: 1px solid var(--amber); padding: 5px 10px; font-size: 9px; letter-spacing: 0.12em;
+      white-space: nowrap; pointer-events: none;
+    }
+    @media (orientation: portrait) {
+      body.touch-mode #rotate-hint { display: block; }
+      body.touch-mode #stage { margin-top: 34px; }
     }
   </style>
 </head>
@@ -154,13 +216,27 @@
           <div class="load-bar"><div id="bar"></div></div>
           <div id="status">LOADING...</div>
           <div class="load-hint">
-            <b>CLICK THE GAME ONCE</b> TO ENABLE SOUND AND KEYBOARD<br>
-            WASD MOVE &nbsp;//&nbsp; MOUSE AIM + FIRE &nbsp;//&nbsp; SPACE DASH &nbsp;//&nbsp; E TAKE GUN &nbsp;//&nbsp; Q SWAP
+            <b>CLICK / TAP THE GAME ONCE</b> TO ENABLE SOUND<br>
+            DESKTOP: WASD MOVE &nbsp;//&nbsp; MOUSE AIM + FIRE &nbsp;//&nbsp; SPACE DASH &nbsp;//&nbsp; E GUN &nbsp;//&nbsp; Q SWAP<br>
+            PHONE / TABLET: LEFT STICK MOVES, AUTO-AIM FIRES, BUTTONS FOR DASH / GUN / SWAP
           </div>
+        </div>
+      </div>
+      
+      <div id="touch" aria-hidden="true">
+        <div id="stick-zone">
+          <div id="stick-base"><div id="stick-nub"></div></div>
+        </div>
+        <div id="touch-buttons">
+          <button class="tbtn" type="button" data-act="swap">SWAP</button>
+          <button class="tbtn" type="button" data-act="pickup">GUN</button>
+          <button class="tbtn pause" type="button" data-act="pause">II</button>
+          <button class="tbtn dash" type="button" data-act="dash">DASH</button>
         </div>
       </div>
     </div>
   </main>
+  <div id="rotate-hint">↻ ROTATE YOUR PHONE SIDEWAYS FOR A BIGGER VIEW</div>
 
   <footer>
     <span><b>WASD</b> MOVE</span><span class="sep">//</span>
@@ -247,8 +323,19 @@
       focusGame();
     });
 
+    var queryParams = new URLSearchParams(location.search);
     var Module = {
       canvas: canvas,
+      ENV: {
+        // Optional QA/debug query flags, e.g. ?bot=1&god=1&wave=5&botpick=0&mute=1
+        IRONWAVE_AUTOSTART: queryParams.get('autostart') || '',
+        IRONWAVE_BOT: queryParams.get('bot') || '',
+        IRONWAVE_GOD: queryParams.get('god') || '',
+        IRONWAVE_WAVE: queryParams.get('wave') || '',
+        IRONWAVE_MUTE: queryParams.get('mute') || '',
+        IRONWAVE_BOT_PICK: queryParams.get('botpick') === '0' ? '0' : '',
+        IRONWAVE_DEBUG: queryParams.get('debug') || ''
+      },
       print: function (text) {
         if (arguments.length > 1) text = Array.prototype.slice.call(arguments).join(' ');
         console.log(text);
@@ -294,6 +381,141 @@
       statusEl.textContent = 'FAILED TO LOAD — ' + (e.message || 'SEE BROWSER CONSOLE');
     });
     Module.setStatus('DOWNLOADING...');
+  })();
+</script>
+
+<script>
+  (function () {
+    var params = new URLSearchParams(location.search);
+    var touchCapable = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0) ||
+      (window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+    if (touchCapable || params.get('touch') === '1') document.body.classList.add('touch-mode');
+
+    var canvas = document.getElementById('canvas');
+    var iwTouch = window.__iwTouch = window.__iwTouch || { active: false, moveX: 0, moveY: 0, dash: 0, pickup: 0, swap: 0, pause: 0 };
+
+    // ---- left virtual joystick ----
+    var zone = document.getElementById('stick-zone');
+    var base = document.getElementById('stick-base');
+    var nub = document.getElementById('stick-nub');
+    var stickId = null, stickCX = 0, stickCY = 0, stickR = 40, mouseStick = false;
+
+    function setStick(dx, dy) {
+      var len = Math.hypot(dx, dy);
+      if (len > stickR) { dx *= stickR / len; dy *= stickR / len; len = stickR; }
+      nub.style.transform = 'translate(' + dx.toFixed(1) + 'px,' + dy.toFixed(1) + 'px)';
+      var nx = dx / stickR, ny = dy / stickR;
+      if (Math.hypot(nx, ny) < 0.16) { nx = 0; ny = 0; }
+      iwTouch.moveX = nx; iwTouch.moveY = ny;
+      if (nx !== 0 || ny !== 0) iwTouch.active = true;
+    }
+    function resetStick() {
+      iwTouch.moveX = 0; iwTouch.moveY = 0;
+      nub.style.transform = 'translate(0,0)';
+    }
+    function stickStart(e) {
+      if (stickId !== null) return;
+      var t = e.changedTouches[0];
+      stickId = t.identifier;
+      var b = base.getBoundingClientRect();
+      stickCX = b.left + b.width / 2; stickCY = b.top + b.height / 2; stickR = b.width * 0.32;
+      iwTouch.active = true;
+      setStick(t.clientX - stickCX, t.clientY - stickCY);
+      e.preventDefault(); e.stopPropagation();
+    }
+    function stickMove(e) {
+      if (stickId === null) return;
+      for (var i = 0; i < e.changedTouches.length; i++) {
+        var t = e.changedTouches[i];
+        if (t.identifier === stickId) { setStick(t.clientX - stickCX, t.clientY - stickCY); e.preventDefault(); }
+      }
+    }
+    function stickEnd(e) {
+      if (stickId === null) return;
+      for (var i = 0; i < e.changedTouches.length; i++) {
+        if (e.changedTouches[i].identifier === stickId) {
+          stickId = null; resetStick(); e.preventDefault();
+        }
+      }
+    }
+    zone.addEventListener('touchstart', stickStart, { passive: false });
+    zone.addEventListener('touchmove', stickMove, { passive: false });
+    zone.addEventListener('touchend', stickEnd, { passive: false });
+    zone.addEventListener('touchcancel', stickEnd, { passive: false });
+    // Mouse drag on the joystick (handy for testing with ?touch=1 on desktop).
+    zone.addEventListener('mousedown', function (e) {
+      mouseStick = true; var b = base.getBoundingClientRect();
+      stickCX = b.left + b.width / 2; stickCY = b.top + b.height / 2; stickR = b.width * 0.32;
+      iwTouch.active = true; setStick(e.clientX - stickCX, e.clientY - stickCY);
+      e.preventDefault(); e.stopPropagation();
+    });
+    window.addEventListener('mousemove', function (e) { if (mouseStick) setStick(e.clientX - stickCX, e.clientY - stickCY); });
+    window.addEventListener('mouseup', function () { if (mouseStick) { mouseStick = false; resetStick(); } });
+
+    // ---- action buttons (pulses consumed by the C game) ----
+    var btns = document.querySelectorAll('.tbtn[data-act]');
+    function pressBtn(btn) {
+      var act = btn.getAttribute('data-act');
+      iwTouch.active = true;
+      if (act === 'dash') iwTouch.dash = 1;
+      else if (act === 'pickup') iwTouch.pickup = 1;
+      else if (act === 'swap') iwTouch.swap = 1;
+      else if (act === 'pause') iwTouch.pause = 1;
+      btn.classList.add('pressed');
+    }
+    for (var i = 0; i < btns.length; i++) {
+      (function (btn) {
+        btn.addEventListener('touchstart', function (e) { pressBtn(btn); e.preventDefault(); e.stopPropagation(); }, { passive: false });
+        btn.addEventListener('touchend', function (e) { btn.classList.remove('pressed'); e.preventDefault(); e.stopPropagation(); }, { passive: false });
+        btn.addEventListener('touchcancel', function () { btn.classList.remove('pressed'); });
+        btn.addEventListener('mousedown', function (e) { pressBtn(btn); e.preventDefault(); e.stopPropagation(); });
+        btn.addEventListener('mouseup', function () { btn.classList.remove('pressed'); });
+        btn.addEventListener('mouseleave', function () { btn.classList.remove('pressed'); });
+      })(btns[i]);
+    }
+
+    // ---- canvas taps become synthetic mouse clicks (menu buttons / upgrade cards) ----
+    var taps = {};
+    function synthClick(cx, cy) {
+      function fire(type, buttons) {
+        var ev;
+        try {
+          ev = new MouseEvent(type, { bubbles: true, cancelable: true, view: window, clientX: cx, clientY: cy, button: 0, buttons: buttons });
+        } catch (err) {
+          ev = document.createEvent('MouseEvents');
+          ev.initMouseEvent(type, true, true, window, 0, 0, 0, cx, cy, false, false, false, false, 0, null);
+        }
+        canvas.dispatchEvent(ev);
+      }
+      fire('mousemove', 0);
+      setTimeout(function () { fire('mousedown', 1); setTimeout(function () { fire('mouseup', 0); }, 90); }, 15);
+    }
+    canvas.addEventListener('touchstart', function (e) {
+      e.preventDefault();
+      for (var i = 0; i < e.changedTouches.length; i++) {
+        var t = e.changedTouches[i];
+        taps[t.identifier] = { x: t.clientX, y: t.clientY, time: Date.now(), moved: false };
+      }
+    }, { passive: false });
+    canvas.addEventListener('touchmove', function (e) {
+      e.preventDefault();
+      for (var i = 0; i < e.changedTouches.length; i++) {
+        var t = e.changedTouches[i], st = taps[t.identifier];
+        if (st && Math.hypot(t.clientX - st.x, t.clientY - st.y) > 12) st.moved = true;
+      }
+    }, { passive: false });
+    canvas.addEventListener('touchend', function (e) {
+      e.preventDefault();
+      for (var i = 0; i < e.changedTouches.length; i++) {
+        var t = e.changedTouches[i], st = taps[t.identifier];
+        delete taps[t.identifier];
+        if (st && !st.moved && Date.now() - st.time < 700) synthClick(t.clientX, t.clientY);
+      }
+    }, { passive: false });
+    canvas.addEventListener('touchcancel', function (e) {
+      for (var i = 0; i < e.changedTouches.length; i++) delete taps[e.changedTouches[i].identifier];
+    }, { passive: false });
+    document.getElementById('touch').addEventListener('contextmenu', function (e) { e.preventDefault(); });
   })();
 </script>
 {{{ SCRIPT }}}

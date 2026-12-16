@@ -44,7 +44,8 @@ Then, in the browser:
    `IRONWAVE-linux-x86_64.tar.gz` and `SHA256SUMS.txt` attached
    (Actions tab → **Release** workflow shows progress).
 2. **Settings → Pages → Build and deployment → Source: GitHub Actions** to publish the
-   landing page from `site/` at `https://YOUR_GITHUB_USERNAME.github.io/ironwave/`.
+   landing page from `site/` at `https://YOUR_GITHUB_USERNAME.github.io/ironwave/` and the
+   browser (WebAssembly) build at `https://YOUR_GITHUB_USERNAME.github.io/ironwave/play/`.
 3. Send players to the **Releases** page or the landing page. Done.
 
 The rest of this document explains each step, the manual alternatives, and troubleshooting.
@@ -60,7 +61,7 @@ common beginner mistake (committing build outputs to git).
 |---|---|---|
 | **Git repository** (branch `main`) | Source code (`src/`), original assets (`assets/`), generators (`tools/`), packaging scripts (`packaging/`), docs, `site/`, `.github/` | Developers, contributors, CI |
 | **GitHub Releases** (e.g. tag `v1.0.0`) | Downloadable binaries: `IRONWAVE-windows-x86_64.zip`, `IRONWAVE-x86_64.flatpak`, `IRONWAVE-linux-x86_64.tar.gz`, `SHA256SUMS.txt` | **Players** — this is what non-technical users download |
-| **GitHub Pages** (`site/` folder) | The static landing page with automatic download buttons | Players who prefer a normal web page |
+| **GitHub Pages** (`site/` + `web/build/`) | The static landing page with automatic download buttons at `/`, plus the playable WebAssembly browser build at `/play/` | Players who prefer a normal web page or want to try the game instantly in a browser |
 | **Actions artifacts** | Intermediate outputs of each workflow run (kept 90 days by default) | Maintainers testing builds before tagging a release |
 
 **Release assets are not stored in git.** The files in `dist/` and `build/` are produced
@@ -103,41 +104,45 @@ with the `repo`, `workflow`, `read:org` and `gist` scopes, and the git identity 
 repository must ignore build and packaging outputs — only source, scripts, assets and docs
 belong in git.
 
-Current `.gitignore` already covers `build/`, `screenshots/`, `ironwave.sav`,
-`tools/__pycache__/`, `*.o` and `*.pyc`. **Verify it also ignores the packaging outputs below**
-(if any are missing, add the lines before your first `git add .`):
+The repository's `.gitignore` already ignores all build, packaging and cache outputs:
 
 ```gitignore
-# packaging / release outputs (never commit these)
-dist/
-packaging/windows/.build/
-packaging/flatpak/.builddir/
-packaging/flatpak/.flatpak-builder/
-packaging/flatpak/.repo/
-web/build/
+build/  dist/  web/build/  tests/out/  screenshots/
+packaging/flatpak/.builddir/  packaging/flatpak/.flatpak-builder/  packaging/flatpak/.repo/
+packaging/windows/.build/  packaging/arch/.build/  packaging/arch/*.pkg.tar.zst
+packaging/vendor/            # ~51 MB raylib source cache (scripts re-download it)
+ironwave.sav  tools/__pycache__/  *.pyc  *.o  *.part  *.log
 ```
 
 Once you have run `git init -b main` (Path A, step 2), check with:
 
 ```bash
-git check-ignore -v dist/IRONWAVE-windows-x86_64.zip \
-  packaging/windows/.build packaging/flatpak/.repo 2>/dev/null
+git check-ignore -v dist/IRONWAVE-windows-x86_64.zip packaging/windows/.build \
+  packaging/flatpak/.repo packaging/vendor/raylib-6.2.tar.gz 2>/dev/null
 ```
 
-If a path is printed with a `.gitignore` rule, it is ignored. If `dist/` or
-`packaging/windows/.build` is **not** ignored, do not run `git add .` until you have added the
-rules above — `packaging/windows/.build/` contains an extracted raylib source tree and
-`dist/` contains multi-megabyte binaries.
+Each path should be printed together with the `.gitignore` rule that matches it. If
+`dist/` or a build folder is **not** ignored, do not run `git add .` until you add the
+missing rules: `packaging/windows/.build/` contains a full extracted raylib source tree,
+`packaging/flatpak/.repo/` contains the OSTree build repository, and `dist/` contains
+multi-megabyte packages.
+
+About `packaging/vendor/`: it holds the raylib 6.2 source tarball (`raylib-6.2.tar.gz`,
+~51 MB, SHA-256 `df7a1312…b5ee`). It is **deliberately gitignored** to keep the repository
+small. Everything that needs it fetches it automatically:
+
+- `packaging/build_windows.sh` and `packaging/build_flatpak.sh` download it locally when it
+  is missing (the manifest references it as `../vendor/raylib-6.2.tar.gz`);
+- the Release workflow's `vendor-raylib` job downloads and SHA-256-verifies it on the runner
+  and hands it to the `flatpak` build container.
 
 What **must** be committed (do not ignore these):
 
-- `packaging/vendor/raylib-6.2.tar.gz` (~51 MB) — the offline raylib source used by the
-  Flatpak and Windows builds. The CI Flatpak job requires it in the repository (GitHub warns
-  above 50 MB but allows up to 100 MB per file).
 - `packaging/windows/ironwave.rc`, `ironwave.ico`, `ironwave.manifest`, `README.txt` — used by
   the Windows cross-build.
 - `packaging/flatpak/io.github.ironwave.IRONWAVE.yml` (+ `.desktop`, `.metainfo.xml`) — the
   Flatpak manifest and metadata.
+- `web/shell.html`, `web/vendor/` and `web/build.sh` — the WebAssembly browser build.
 - `LICENSE`, `THIRD_PARTY_NOTICES.md`, `.gitattributes`, `.github/`, `site/`.
 
 ### 2.3 Optional: produce the packages locally first
@@ -286,9 +291,11 @@ git status --short | head -n 40
 git ls-files -z | xargs -0 du -h 2>/dev/null | sort -rh | head -n 10
 ```
 
-Expected biggest file: `packaging/vendor/raylib-6.2.tar.gz` (~51 MB). Anything over 100 MB
-will be rejected by GitHub; anything in `dist/` or `build/` means `.gitignore` needs fixing
-(`git rm -r --cached dist build packaging/windows/.build packaging/flatpak/.repo`).
+Expected biggest files: the music tracks in `assets/audio/` (about 4.7 MB each) and the
+prebuilt `web/vendor/libraylib.web.a` (~1.5 MB) — nothing close to GitHub's 100 MB per-file
+limit. If `dist/`, `build/`, `packaging/vendor/`, `packaging/windows/.build/` or
+`packaging/flatpak/.repo/` shows up, `.gitignore` needs fixing (`git rm -r --cached dist build
+packaging/windows/.build packaging/flatpak/.repo packaging/vendor`).
 
 ### Step 5 — First commit
 
@@ -681,10 +688,10 @@ from the project root so `assets/` is found. Useful targets: `make run`, `make c
 
 ### Arch / CachyOS package (optional)
 
-`packaging/arch/PKGBUILD` builds a native Arch package (`ironwave-1.0.0-1-x86_64.pkg.tar.zst`)
-from a repo snapshot and the vendored raylib tarball. See the comments at the top of the
-PKGBUILD for the manual `makepkg -f` steps. This is optional and independent of GitHub
-Releases.
+`packaging/build_arch.sh` builds a native Arch package from `packaging/arch/PKGBUILD` plus a
+repo snapshot (`dist/ironwave-1.0.0-1-x86_64.pkg.tar.zst`, installed with
+`sudo pacman -U dist/ironwave-1.0.0-1-x86_64.pkg.tar.zst`). See `packaging/README.md` for
+details. This is optional and independent of GitHub Releases; the package is not built by CI.
 
 ---
 
@@ -738,12 +745,14 @@ source, which has to be compiled).
 
 ---
 
-## 9. GitHub Pages bonus — a landing page with live download buttons
+## 9. GitHub Pages bonus — landing page + playable browser build
 
 `site/` contains a static, dependency-free landing page (`index.html`, `style.css`,
 `icon.png`) in the game's dark foundry style: features, controls, install steps, checksums and
 **Download for Windows / Download for Linux (Flatpak)** buttons that automatically resolve to
-the newest release's assets.
+the newest release's assets. The same Pages deployment publishes the WebAssembly browser
+build at `/play/` and reveals a **Play in browser** button on the landing page when it is
+available (details in 9.2 and 12.3).
 
 ### 9.1 How it finds your repository and the latest release
 
@@ -763,37 +772,65 @@ the newest release's assets.
 - If there is no release yet, the API is rate-limited (60 requests/hour per IP for
   unauthenticated calls) or the browser is offline, the buttons fall back to plain links to
   `/releases/latest` — nothing breaks.
+- **Play in browser**: the same workflow also builds the WebAssembly browser version with
+  `web/build.sh` (Emscripten) and publishes `web/build/` at `/play/` next to the landing
+  page. When `/play/index.html` exists, the page reveals a **Play in browser** button (and a
+  "Play online" nav link) that opens `https://YOUR_GITHUB_USERNAME.github.io/ironwave/play/`.
+  If the web build is missing or fails, the landing page is still deployed and the Play
+  button stays hidden — nothing breaks.
 
 ### 9.2 Enable Pages (one-time)
 
 1. Repository **Settings → Pages**.
 2. Under **Build and deployment → Source**, choose **GitHub Actions**.
-3. Push a commit that touches `site/` (or run the **Deploy landing page (GitHub Pages)**
-   workflow manually: **Actions → Deploy landing page (GitHub Pages) → Run workflow**).
-4. Wait for the run to finish (usually under a minute), then open
-   `https://YOUR_GITHUB_USERNAME.github.io/ironwave/`.
+3. Push a commit that touches `site/`, `web/`, `src/`, `assets/` or `Makefile` (or run the
+   **Deploy site (GitHub Pages)** workflow manually: **Actions → Deploy site (GitHub Pages) →
+   Run workflow**).
+4. Wait for the run to finish (about a minute or two, including the Emscripten build), then
+   open `https://YOUR_GITHUB_USERNAME.github.io/ironwave/` (landing page) and
+   `https://YOUR_GITHUB_USERNAME.github.io/ironwave/play/` (browser game).
 
-The workflow is `.github/workflows/pages.yml`. It uploads the contents of `site/` as the
-Pages artifact and deploys it. `site/README.md` has a short version of these notes.
+The workflow is `.github/workflows/pages.yml`. It runs `./web/build.sh` with Emscripten
+(`mymindstorm/setup-emsdk@v16`), copies `site/` into a staging folder, copies `web/build/`
+into `_site/play/` if the web build succeeded, and uploads `_site/` as the Pages artifact.
+`site/README.md` has a short version of these notes.
 
 > **Why not "Deploy from a branch → main → /site"?** GitHub's branch deployment mode only
 > offers the repository root (`/`) or `/docs` as the folder — `/site` is not available in
-> that dropdown. That is why this kit deploys `site/` through the Pages Actions workflow.
-> Choose **Source: GitHub Actions**, not "Deploy from a branch".
+> that dropdown, and it would not build the WebAssembly game either. That is why this kit
+> deploys through the Pages Actions workflow. Choose **Source: GitHub Actions**, not "Deploy
+> from a branch".
 >
 > Note: GitHub Pages for a **private** repository requires a paid plan. Keep the repository
 > public.
 
-### 9.3 Test the page locally before deploying
+### 9.3 Test the page (and the browser game) locally before deploying
 
 ```bash
-# Option 1: open the file directly
+# Option 1: open the landing page file directly
 xdg-open site/index.html
 
 # Option 2 (closer to production): serve the folder
 python3 -m http.server 8000 --directory site
 # open http://localhost:8000/?repo=YOUR_GITHUB_USERNAME/ironwave
 ```
+
+To preview the **full Pages site** exactly as the workflow assembles it (landing page +
+browser game under `/play/`):
+
+```bash
+./web/build.sh                                   # -> web/build/*  (needs emcc on PATH)
+
+rm -rf /tmp/ironwave-site && mkdir -p /tmp/ironwave-site/play
+cp -r site/. /tmp/ironwave-site/
+cp -r web/build/. /tmp/ironwave-site/play/
+python3 -m http.server 8000 --directory /tmp/ironwave-site
+# open http://localhost:8000/?repo=YOUR_GITHUB_USERNAME/ironwave
+```
+
+The browser game needs HTTP(S) (not `file://`, because it fetches `index.data` / `index.wasm`).
+To test only the game, `python3 -m http.server 8080 --directory web/build` and open
+`http://localhost:8080/`.
 
 What to check:
 
@@ -805,6 +842,11 @@ What to check:
   should say the real asset names and sizes (for example
   `IRONWAVE-windows-x86_64.zip · 12.3 MB`). Hover over them: the link should point at
   `https://github.com/.../releases/download/v1.0.0/IRONWAVE-windows-x86_64.zip`.
+- **Play in browser** only appears when `play/index.html` is actually served (the assembled
+  Pages folder or the live site). On `site/` alone or `file://`, it stays hidden. When it is
+  visible, clicking it loads `/play/`, the game's title screen appears (allow a few seconds
+  for the ~13 MB `index.data` asset bundle to download), and keyboard/mouse (desktop) or
+  touch controls (phone/tablet) work.
 - Click **Copy** on a command block: the button should briefly change to "Copied".
 - Resize the window to phone width: the buttons stack full-width, nothing overflows
   horizontally, and the controls table is still readable.
@@ -829,22 +871,24 @@ Three workflows ship in `.github/workflows/`. You do not have to edit them to ge
 |---|---|---|---|
 | **Release** | `release.yml` | Push of a tag matching `v*`, or manual | Builds all packages, writes checksums, creates/updates the GitHub Release |
 | **CI** | `ci.yml` | Push to `main`, pull requests, manual | Quick compile check on Linux (native) and Windows (cross-compile). Publishes nothing. Safe to delete. |
-| **Deploy landing page** | `pages.yml` | Push to `main` touching `site/`, or manual | Deploys `site/` to GitHub Pages |
+| **Deploy site** | `pages.yml` | Push to `main` touching `site/`, `web/`, `src/`, `assets/`, `Makefile` or the workflow, or manual | Builds the WebAssembly browser game with `web/build.sh` (Emscripten), assembles `site/` + `play/`, and deploys to GitHub Pages |
 
 ### 10.1 What `release.yml` does, job by job
 
 ```
-prepare ──┬─► linux-native ─┐
-          ├─► windows ──────┼─► release (contents: write)
-          └─► flatpak ──────┘
+prepare ──┬─► linux-native ──────────────┐
+          ├─► windows ──────────────────┤
+          ├─► vendor-raylib ──► flatpak ─┼─► release (contents: write)
+          │                             ┘
 ```
 
 | Job | Runner | What it does | Artifact / output |
 |---|---|---|---|
 | `prepare` | ubuntu-latest | Resolves the release tag from the pushed tag (or the `tag` input for manual runs) and fails fast with a clear message if there is none | output `tag` |
 | `linux-native` | ubuntu-latest | Installs build deps, builds raylib 6.2 from source as a static library with CMake (and adds its X11/GL system libraries to `raylib.pc` so `make` links a binary that does not need `libraylib.so` on players' machines), runs `make`, packages `IRONWAVE/` with the binary, `run.sh`, `assets/`, README, LICENSE, THIRD_PARTY_NOTICES into a tarball | `IRONWAVE-linux-x86_64.tar.gz` |
-| `windows` | ubuntu-latest | Installs MinGW-w64, make, CMake and Python, then runs `packaging/build_windows.sh` — the same script used locally (cross-compiles raylib 6.2 + `IRONWAVE.exe` with icon/manifest/version resource, stages `IRONWAVE/`, builds and checks the zip). If that script is ever missing, an inline fallback builds the same layout using raylib's prebuilt Windows release. | `IRONWAVE-windows-x86_64.zip` |
-| `flatpak` | ubuntu-latest inside the Flathub build container `ghcr.io/flathub-infra/flatpak-github-actions:kde-6.11` (`--privileged`) | Checks that `packaging/flatpak/io.github.ironwave.IRONWAVE.yml` and the vendored `packaging/vendor/raylib-6.2.tar.gz` exist, then uses `flatpak/flatpak-github-actions/flatpak-builder@v6` with that manifest to build the app against the `org.kde.Platform//6.11` runtime (downloaded from Flathub) and export a single-file bundle. The container provides `flatpak-builder`, `xvfb-run`, `ccache` and the Flathub remote that the action expects; its tag matches the manifest's runtime version. | `IRONWAVE-x86_64.flatpak` |
+| `windows` | ubuntu-latest | Installs MinGW-w64, make, CMake and Python, then runs `packaging/build_windows.sh` — the same script used locally (cross-compiles raylib 6.2 + `IRONWAVE.exe` with icon/manifest/version resource, stages `IRONWAVE/`, builds and checks the zip). If that script is ever missing, an inline fallback builds the same layout using raylib's prebuilt Windows release. The script downloads the raylib source tarball itself if `packaging/vendor/` is empty. | `IRONWAVE-windows-x86_64.zip` |
+| `vendor-raylib` | ubuntu-latest | Downloads the raylib 6.2 source tarball from GitHub, verifies its SHA-256 (`RAYLIB_SOURCE_SHA256`, `df7a1312…b5ee`) and uploads it as an artifact. Needed because `packaging/vendor/` is gitignored, while the Flatpak manifest references it as a local archive (`../vendor/raylib-6.2.tar.gz`). | `raylib-vendor` artifact (5-day retention) |
+| `flatpak` | ubuntu-latest inside the Flathub build container `ghcr.io/flathub-infra/flatpak-github-actions:kde-6.11` (`--privileged`) | Places the `raylib-vendor` artifact at `packaging/vendor/`, checks that `packaging/flatpak/io.github.ironwave.IRONWAVE.yml` and the tarball exist, then uses `flatpak/flatpak-github-actions/flatpak-builder@v6` with that manifest to build the app against the `org.kde.Platform//6.11` runtime (downloaded from Flathub) and export a single-file bundle. The container provides `flatpak-builder`, `xvfb-run`, `ccache` and the Flathub remote that the action expects; its tag matches the manifest's runtime version. | `IRONWAVE-x86_64.flatpak` |
 | `release` | ubuntu-latest | Downloads all `IRONWAVE-*` artifacts into `dist/`, runs `sha256sum IRONWAVE-* > SHA256SUMS.txt`, and calls `softprops/action-gh-release@v3` with `tag_name` = the resolved tag. Re-running for the same tag updates the existing release and overwrites same-named assets. | GitHub Release with 4 assets |
 
 **Permissions.** The workflow is least-privilege: top-level `permissions: contents: read`, and
@@ -853,8 +897,9 @@ with the automatic `GITHUB_TOKEN`. No personal tokens or repository secrets are 
 Pinned action versions: `actions/checkout@v7`, `actions/upload-artifact@v7`,
 `actions/download-artifact@v8`, `flatpak/flatpak-github-actions/flatpak-builder@v6`,
 `softprops/action-gh-release@v3` (`actions/configure-pages@v6`,
-`actions/upload-pages-artifact@v5`, `actions/deploy-pages@v5` for Pages). `RAYLIB_VERSION` and
-`FLATPAK_MANIFEST` are workflow-level `env` values at the top of `release.yml`.
+`actions/upload-pages-artifact@v5`, `actions/deploy-pages@v5` for Pages). `RAYLIB_VERSION`,
+`RAYLIB_SOURCE_SHA256` and `FLATPAK_MANIFEST` are workflow-level `env` values at the top of
+`release.yml`.
 
 **Manual runs (`workflow_dispatch`).** There are two ways to start it by hand:
 
@@ -888,12 +933,12 @@ then delete that release in the web UI if you do not want it public.
 
 ### 10.3 Skipping the Flatpak job (if Flatpak packaging is not ready)
 
-The `flatpak` job assumes `packaging/flatpak/io.github.ironwave.IRONWAVE.yml` exists and that
-`packaging/vendor/raylib-6.2.tar.gz` is committed, and that Flathub is reachable from the
-runner. If you want to ship only Windows (and the Linux tarball) for now:
+The `vendor-raylib` + `flatpak` jobs assume `packaging/flatpak/io.github.ironwave.IRONWAVE.yml`
+exists and that Flathub is reachable from the runner (the raylib source tarball is fetched
+automatically). If you want to ship only Windows (and the Linux tarball) for now:
 
-1. In `.github/workflows/release.yml`, delete the whole `flatpak:` job block (from
-   `  flatpak:` down to the line before `  release:`).
+1. In `.github/workflows/release.yml`, delete the whole `vendor-raylib:` job block and the
+   whole `flatpak:` job block (from `  vendor-raylib:` down to the line before `  release:`).
 2. Change the release job's `needs:` line to:
 
    ```yaml
@@ -904,7 +949,7 @@ runner. If you want to ship only Windows (and the Linux tarball) for now:
    simply gets the ones that exist) and uploads `dist/IRONWAVE-*` + `dist/SHA256SUMS.txt`.
 
 The landing page already handles a missing Flatpak asset: the Flatpak button falls back to
-the latest release page. You can also keep the job and simply leave it in place once the
+the latest release page. You can also keep the jobs and simply leave them in place once the
 manifest is ready.
 
 If you instead want to skip the Windows job, the same pattern applies (remove the `windows:`
@@ -970,7 +1015,8 @@ On a new personal public repository, Actions are enabled and the workflow's job-
 | Windows job: *"ERROR: IRONWAVE.exe depends on non-system MinGW DLLs"* / unexpected `lib…` imports | The link step picked up shared libraries from the runner. The script links with `-static -static-libgcc`; make sure the mingw packages are the `-posix`/`-win32` static variants from Ubuntu (default) and not a custom toolchain. |
 | Windows job: *"ERROR: IRONWAVE.exe is not a GUI-subsystem binary"* | The resource/`-mwindows` flag was lost. Do not remove the `-mwindows` flag from the link command. Note that the inline fallback deliberately has no such check; prefer `packaging/build_windows.sh`. |
 | Flatpak job: *"Missing Flatpak manifest"* preflight error | `packaging/flatpak/io.github.ironwave.IRONWAVE.yml` is not committed at that path. Commit the manifest files, fix `FLATPAK_MANIFEST` in `release.yml`, or remove the job (section 10.3). |
-| Flatpak job: *"Missing vendored raylib tarball"* preflight error | Commit `packaging/vendor/raylib-6.2.tar.gz` (the manifest's archive source uses `path: ../vendor/raylib-6.2.tar.gz`), or change the manifest source to a `url:` + `sha256:` archive entry and adjust the preflight step. |
+| `vendor-raylib` job fails with `sha256sum: WARNING: 1 computed checksum did NOT match` or a curl error | The raylib 6.2 source archive could not be downloaded or no longer matches `RAYLIB_SOURCE_SHA256`. Re-run the job for a transient network failure; if GitHub changed the archive (rare), update `RAYLIB_SOURCE_SHA256` in `release.yml` and the `sha256` in the Flatpak manifest to the new checksum. |
+| Flatpak job: `Check Flatpak manifest and vendored raylib are present` fails with `test -s packaging/vendor/raylib-6.2.tar.gz` | The `raylib-vendor` artifact was not downloaded into `packaging/vendor/` (check the "Place vendored raylib source for the manifest" step and that the `download-artifact` step uses `name: raylib-vendor`, `path: packaging/vendor`). |
 | Flatpak job: `flatpak-builder: command not found`, `xvfb-run: command not found`, or `No remote refs found for 'flathub'` | The job lost its `container:` block (or `options: --privileged`). The `flatpak/flatpak-github-actions` action expects the Flathub build container (`ghcr.io/flathub-infra/flatpak-github-actions:kde-6.11`, `options: --privileged`), as in the action's own README, and needs `--privileged` for bubblewrap/ostree inside the container. |
 | Flatpak job fails inside flatpak-builder while installing/building the runtime (`org.kde.Platform//6.11` / `org.kde.Sdk//6.11`) | The action's `--install-deps-from=flathub` downloads the runtime/SDK from Flathub inside the container. Transient Flathub/network failures: re-run the job. If the KDE runtime version moved on Flathub, update `runtime-version`/`sdk` in the manifest, the matrix in `packaging/build_flatpak.sh`, **and** the container tag in `release.yml` (`kde-6.11` ↔ `6.11`; available tags include `kde-6.10`, `kde-6.11`, `gnome-50`, …) to versions that exist. |
 | Flatpak job: `Build failed: Error: Command failed: xvfb-run … flatpak-builder …` with a manifest/source error | Scroll up in the log to the first `flatpak-builder` error. Typical causes: a missing file referenced by the manifest (`../../src`, `../../assets`, `../vendor/raylib-6.2.tar.gz` not committed), or a manifest with relative paths moved away from `packaging/flatpak/`. |
@@ -978,9 +1024,12 @@ On a new personal public repository, Actions are enabled and the workflow's job-
 | Flatpak bundle downloads on players' machines ask for a runtime that cannot be found | Those players have no Flathub remote. `flatpak install` will normally offer to add it; otherwise run `flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo` and retry. |
 | Actions fail referencing an action version (e.g. *"Unable to resolve action … v7"*, Node runtime deprecation warnings) | Action majors advance over time. Check the action's GitHub page for the current major and bump the `uses:` line. The pinned versions in this kit are known good as of December 2026. |
 | `remote: error: File … exceeds GitHub's file size limit of 100.00 MB` when pushing | A large build output was committed (most likely `dist/`, `packaging/windows/.build/`, or a Flatpak build/repo directory). If the commit was never pushed: fix `.gitignore`, run `git rm -r --cached <path>`, then `git commit --amend`. If it is already pushed: remove it with `git filter-repo` (or the BFG Repo-Cleaner) and force-push, and ask collaborators to re-clone. Test with `git ls-files -z \| xargs -0 du -h \| sort -rh \| head`. |
-| Warning: *"packaging/vendor/raylib-6.2.tar.gz is 50.58 MB; this exceeds GitHub's file size limit of 50.00 MB"* | This is only a warning (the hard limit is 100 MB). It is expected for the vendored raylib source and can be ignored, or you can store it via Git LFS instead (the Flatpak preflight check would then need `git lfs pull`). |
+| Warning: *"packaging/vendor/raylib-6.2.tar.gz is 50.58 MB; this exceeds GitHub's file size limit of 50.00 MB"* | You have force-added the raylib source cache (`packaging/vendor/` is in `.gitignore` on purpose). Remove it from the index again: `git rm -r --cached packaging/vendor` (and amend the commit if it was not pushed yet). |
 | Landing page deploys but shows the fallback message | Either no release exists yet, or the API call failed (rate limit / ad-blocker). Open the browser console on the page; check `https://api.github.com/repos/YOUR_GITHUB_USERNAME/ironwave/releases/latest` in a browser tab. Confirm the repo is public, the latest release is published (not a draft), and the asset names match the patterns in section 9.1. |
 | Pages workflow fails with *"Get Pages site failed"* / *"Not Found"* | Pages is not enabled or its source is not "GitHub Actions". Go to Settings → Pages → Build and deployment → Source → **GitHub Actions**, then re-run the workflow. Private repositories need a paid plan for Pages. |
+| Pages deploys, but the server *"play/"* folder is missing or the **Play in browser** button does not appear | The web build step failed or was skipped (the workflow treats it as non-fatal and still deploys the landing page). Open the **Deploy site (GitHub Pages)** run → **Build landing page + browser game** job → **Build browser game (WebAssembly)** step; it has a yellow warning / failed step log. Fix the reported `emcc` error and re-run. The button uses a `HEAD` request for `play/index.html` — it only appears when that file is deployed (it is intentionally hidden on plain `site/` previews and `file://`). |
+| Web build fails on the runner with an Emscripten incompatibility (e.g. `wasm-ld: error: … libraylib.web.a …`, unknown `-s` option, or `emcc: error`) | CI installs the latest Emscripten via `mymindstorm/setup-emsdk@v16`. The vendored `web/vendor/libraylib.web.a` and `web/build.sh` are known good with the toolchain on the dev machine; if a newer SDK breaks the link, pin a matching version under `with: version:` in `.github/workflows/pages.yml` (for example `version: '4.0.0'`). |
+| Web build succeeds but the game does not start in the browser | Remember the game must be served over HTTP(S) (GitHub Pages does this); `index.data` (~13 MB) and `index.wasm` must be deployed next to `index.html`. Check the browser devtools Network/Console tabs; hard-refresh to bypass a cached old build. |
 | Pages workflow has no permission to deploy (`pages: write` / `id-token: write`) | Ensure the repository/org policy allows the workflow's `pages` and `id-token` permissions; the workflow file already requests them at the top level. Also confirm the `github-pages` environment exists (it is created automatically on first deploy) and has no required reviewers blocking it. |
 
 ---
@@ -1049,24 +1098,46 @@ Replace `YOUR_GITHUB_USERNAME` with `abdul-rafay-mirza` (or your username). The
 `releases/latest/download/<asset>` links become valid as soon as the first release is
 published with those asset names.
 
-### 12.3 Playable browser build later
+### 12.3 Browser build (WebAssembly) on GitHub Pages
 
-A browser (WebAssembly) version is **not** included in v1.0.0 and is not built by the Release
-workflow. The `web/` folder in the repository holds experimental groundwork (a raylib-web
-static library in `web/vendor/`, an HTML shell, and a build folder), but it is not wired into
-`release.yml` or Pages yet. Turning it into a "Play in browser" button would require:
+The repository includes a browser port in `web/`:
 
-- installing the Emscripten SDK in a separate workflow (or locally),
-- compiling `src/main.c` against the raylib web library with Emscripten flags and preloading
-  `assets/` into the virtual filesystem,
-- hosting the resulting `index.html` + `.js` + `.wasm` + `.data` on GitHub Pages (for example
-  under `site/play/` or on a `gh-pages` branch) with the correct MIME types,
-- testing the game loop, keyboard/mouse input and audio (browser autoplay rules usually
-  require a click before sound starts) in Chromium and Firefox.
+| File | Purpose |
+|---|---|
+| `web/build.sh` | Builds the WebAssembly version with Emscripten (`emcc`): compiles `src/main.c` against `web/vendor/libraylib.web.a`, preloads `assets/` into the virtual filesystem, and writes `index.html`, `index.js`, `index.wasm`, `index.data` (+ `logo.png`) into `web/build/` |
+| `web/shell.html` | Page shell around the canvas: loading screen, keyboard/mouse handling, and touch controls (virtual joystick + dash/pickup/swap/pause buttons) for phones and tablets |
+| `web/vendor/` | Prebuilt raylib 6.2 web library and headers (`libraylib.web.a`, `raylib.h`, `raymath.h`) |
 
-If you add that later, put a "Play in browser" button next to the two download buttons on the
-landing page and note the limitations (no fullscreen quirks, audio requires a user gesture,
-performance varies by browser).
+How it is published:
+
+- `.github/workflows/pages.yml` runs `./web/build.sh` on every Pages deployment (Ubuntu
+  runner, Emscripten installed with `mymindstorm/setup-emsdk@v16`, `version: latest`), then
+  copies `site/` → `_site/` and `web/build/` → `_site/play/`, and deploys `_site/` to Pages.
+- The landing page (`site/index.html`) probes `play/index.html` with a `HEAD` request and
+  reveals the **Play in browser — no download** button (and the "Play online" nav link) only
+  when the browser build is actually deployed. The link target is `play/`, so the game lives
+  at `https://YOUR_GITHUB_USERNAME.github.io/ironwave/play/`.
+- The browser build is **not** attached to GitHub Releases and is **not** built by
+  `release.yml`; it ships only through Pages. Local play: `./web/build.sh` then
+  `python3 -m http.server 8080 --directory web/build` and open `http://localhost:8080/`
+  (it must be served over HTTP, not `file://`).
+
+Caveats and tips:
+
+- The first load downloads about 13 MB (`index.data` holds the sprites, music and sound
+  effects), so give it a few seconds on slow connections; it is cached by the browser
+  afterwards.
+- Browsers block audio until the player interacts with the page; the shell asks for a click/
+  tap on the canvas, after which sound plays normally. Pressing `M` still mutes/unmutes.
+- On phones/tablets the shell switches to touch controls with auto-aim once a touch is
+  detected; desktop uses the same keyboard + mouse controls as the native game.
+- If you change `src/`, `assets/` or `web/shell.html`, the Pages workflow redeploys
+  automatically (its `paths:` filter includes `src/**`, `assets/**` and `web/**`).
+- If the Emscripten build ever fails on the runner (new SDK incompatibility), pin a known-good
+  version under `with: version:` in `pages.yml`; until it succeeds, the landing page still
+  deploys without the Play button.
+- To ship the web build only, delete the `web` steps from `pages.yml`; the landing page then
+  deploys alone and the Play button stays hidden.
 
 ---
 
@@ -1074,7 +1145,7 @@ performance varies by browser).
 
 - **`LICENSE`** (project root) — MIT License, copyright `2026 IRONWAVE contributors`. It
   covers the IRONWAVE source code, asset generators, packaging scripts, documentation, and all
-  original assets (sprites, audio, font, icon, logos), which were created from scratch for this
+  AI-generated assets (sprites, audio, font, icon, logos), which were created for this
   project. GitHub detects it automatically and displays "MIT license" on the repository.
 - **`THIRD_PARTY_NOTICES.md`** — explains that binaries include/link against **raylib 6.2**
   (zlib/libpng license, Copyright © 2013–2026 Ramon Santamaria (@raysan5)), that raylib embeds
@@ -1100,8 +1171,9 @@ After the first release and Pages deployment, walk through this list:
 - [ ] The Issues tab is enabled and shows the Bug report / Feature idea templates.
 - [ ] `git ls-files | grep -E '^(dist|build|screenshots)/'` prints nothing, and
       `packaging/windows/.build` is not tracked.
-- [ ] The biggest tracked file is `packaging/vendor/raylib-6.2.tar.gz` (~51 MB), not a build
-      output.
+- [ ] The biggest tracked files are the music WAVs in `assets/audio/` (~4.7 MB); nothing
+      from `dist/`, `build/`, `web/build/`, `packaging/vendor/` or packaging scratch folders
+      is tracked.
 
 **Release (`https://github.com/YOUR_GITHUB_USERNAME/ironwave/releases/latest`)**
 
@@ -1131,6 +1203,18 @@ After the first release and Pages deployment, walk through this list:
       or fits without horizontal page overflow.
 - [ ] Opening the page from a local file (no `?repo=`) still works via `FALLBACK_REPO` and
       falls back gracefully if there is no network.
+
+**Browser build (`https://YOUR_GITHUB_USERNAME.github.io/ironwave/play/`)**
+
+- [ ] The **Deploy site (GitHub Pages)** workflow run is green in both jobs
+      (`Build landing page + browser game` and `Deploy to GitHub Pages`).
+- [ ] The landing page shows the **Play in browser — no download** button (and the "Play
+      online" nav link) on the live site; it is hidden when previewing `site/` alone.
+- [ ] Clicking **Play in browser** opens `/play/`, the loading bar completes, and the
+      IRONWAVE title screen appears.
+- [ ] Starts a run with keyboard + mouse on desktop; on a phone/tablet, touch controls
+      (joystick, dash, pickup, swap, pause) respond once the screen is tapped.
+- [ ] Audio starts after the first click/tap, and `M` mutes/unmutes.
 
 **CI and future releases**
 

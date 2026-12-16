@@ -135,7 +135,7 @@ for req in \
     usr/share/applications/ironwave.desktop \
     usr/share/icons/hicolor/256x256/apps/ironwave.png \
     usr/share/licenses/ironwave/LICENSE; do
-    grep -q " ${req}$" "$WORK/pkglist.txt" || { echo "ERROR: package is missing ${req}" >&2; exit 1; }
+    grep -q " /${req}$" "$WORK/pkglist.txt" || { echo "ERROR: package is missing ${req}" >&2; exit 1; }
 done
 WAVS="$(grep -c 'usr/share/ironwave/assets/audio/.*\.wav$' "$WORK/pkglist.txt")"
 SPRITES="$(grep -c 'usr/share/ironwave/assets/sprites/.*\.png$' "$WORK/pkglist.txt")"
