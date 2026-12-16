@@ -1,7 +1,18 @@
 #!/usr/bin/env bash
 # Runtime smoke test for the native Android APK, run inside the CI emulator
 # (reactivecircus/android-emulator-runner). Captures screenshots + logcat into
-# emulator-out/ and fails if the process dies, crashes, or misses assets.
+# emulator-out/ and fails if the process dies, crashes, misses assets, or the
+# game does not fill the display natively.
+#
+# Fullscreen layout (Android, src/main.c):
+#   InitWindow(0, 0) -> surface = full display resolution.
+#   viewW = clamp(round(360 * W / H), 640, 1000); height = 360.
+#   gameViewport = uniform-aspect fit of viewW x 360 into the window.
+#   Menus/overlays keep 640x360 layout centred by uiOffX = (viewW - 640) / 2.
+#   Gameplay controls overlay the game (no rails):
+#     joystick centre = viewport (16% W, 69% H), radius = 11.5% H
+#     2x2 action pad: 17.5% H buttons, 2% H gap, right edge 97.5% W,
+#                     bottom edge 78% H (clears minimap at 82.8% H)
 set -uo pipefail
 
 APK="${APK_PATH:-dist/IRONWAVE-android-native.apk}"
@@ -11,29 +22,6 @@ ACTIVITY="${APP_ID}/android.app.NativeActivity"
 
 mkdir -p "$OUT"
 [ -f "$APK" ] || { echo "APK not found: $APK"; exit 1; }
-
-# Map a virtual 1280x720 raylib-canvas point to physical display coordinates,
-# mirroring raylib Android's aspect-fit touch normalization:
-#   touchVirtual = raw * (1280 + offsetX) / displayW - offsetX / 2
-canvas_to_phys() {
-  python3 - "$1" "$2" "$3" "$4" <<'PY'
-import sys
-dw, dh, vx, vy = map(float, sys.argv[1:5])
-sw, sh = 1280.0, 720.0
-dr, sr = dw / dh, sw / sh
-if dr <= sr:
-    rw = sw
-    rh = round(sw / dr)
-    ox, oy = 0.0, rh - sh
-else:
-    rw = round(sh * dr)
-    rh = sh
-    ox, oy = rw - sw, 0.0
-px = (vx + ox / 2.0) * dw / (sw + ox)
-py = (vy + oy / 2.0) * dh / (sh + oy)
-print(int(round(px)), int(round(py)))
-PY
-}
 
 echo "==> Waiting for emulator"
 adb wait-for-device
@@ -46,13 +34,22 @@ cat "$OUT/install.log"
 adb shell settings put global window_animation_scale 0 >/dev/null 2>&1 || true
 adb shell settings put global transition_animation_scale 0 >/dev/null 2>&1 || true
 adb shell settings put global animator_duration_scale 0 >/dev/null 2>&1 || true
+adb shell input keyevent 82 >/dev/null 2>&1 || true
+adb shell wm dismiss-keyguard >/dev/null 2>&1 || true
 adb logcat -c || true
 
 echo "==> Launching $ACTIVITY"
 adb shell am start -W -n "$ACTIVITY" > "$OUT/launch.log" 2>&1 || true
 cat "$OUT/launch.log"
 
-sleep 20
+# Wait until the game has logged its init lines (up to 45s), then let it render.
+READY=0
+for _ in $(seq 1 45); do
+  if adb logcat -d 2>/dev/null | grep -q 'IRONWAVE: flags'; then READY=1; break; fi
+  sleep 1
+done
+echo "game_initialized=$READY" | tee "$OUT/initialized.txt"
+sleep 3
 
 PID="$(adb shell pidof "$APP_ID" 2>/dev/null | tr -d '\r' | head -n 1)"
 echo "pid=$PID" | tee "$OUT/pid.txt"
@@ -74,34 +71,64 @@ DISP_B="${WM_SIZE#*x}"
 if [ "$DISP_A" -ge "$DISP_B" ]; then DISPW="$DISP_A"; DISPH="$DISP_B"; else DISPW="$DISP_B"; DISPH="$DISP_A"; fi
 echo "Physical display (landscape): ${DISPW}x${DISPH}"
 
-# On Android the 1280x720 raylib canvas reserves 180px rails on both sides
-# (AndroidComputeControls): canvas viewport = (180, 101.25) + 920x517.5.
-# START RUN centre in 640x360 game coords (320, 171) -> canvas (640, 347.0625).
-read -r TAP_X TAP_Y < <(canvas_to_phys "$DISPW" "$DISPH" 640 347.0625)
-echo "==> Tapping START RUN at physical ($TAP_X, $TAP_Y)"
-# Swipe with identical endpoints holds the press ~150ms so a 60fps frame sees it.
-adb shell input swipe "$TAP_X" "$TAP_Y" "$TAP_X" "$TAP_Y" 150 || true
-sleep 6
+# Emit physical coordinates / geometry for the fullscreen layout.
+read -r VP_X VP_Y VP_W VP_H VIEW_W SCALE MENU_SX MENU_SY JOY_X JOY_Y JOY_R JOY_X2 DASH_X DASH_Y < <(
+  python3 - "$DISPW" "$DISPH" <<'PY'
+import sys
+w, h = map(float, sys.argv[1:3])
+view_w = max(640, min(1000, int(round(360.0 * w / h))))
+scale = min(w / view_w, h / 360.0)
+vp_w, vp_h = view_w * scale, 360.0 * scale
+vp_x, vp_y = (w - vp_w) / 2.0, (h - vp_h) / 2.0
+ui_off = (view_w - 640.0) / 2.0
+# START RUN centre in 640x360 layout: (320, 171) -> centred on wide canvas
+menu_sx = vp_x + (320.0 + ui_off) * scale
+menu_sy = vp_y + 171.0 * scale
+joy_x, joy_y = vp_x + vp_w * 0.16, vp_y + vp_h * 0.69
+joy_r = vp_h * 0.115
+joy_x2 = joy_x + joy_r * 0.65
+btn = vp_h * 0.175
+gap = vp_h * 0.02
+grid_w = btn * 2.0 + gap
+dash_x = vp_x + vp_w * 0.975 - grid_w + btn * 0.5
+dash_y = vp_y + vp_h * 0.78 - btn * 0.5
+vals = [vp_x, vp_y, vp_w, vp_h, view_w, scale, menu_sx, menu_sy, joy_x, joy_y, joy_r, joy_x2, dash_x, dash_y]
+print(" ".join(str(int(round(v))) for v in vals))
+PY
+)
+echo "viewport=(${VP_X},${VP_Y}) ${VP_W}x${VP_H} viewW=${VIEW_W} scale=${SCALE} start=(${MENU_SX},${MENU_SY}) joystick=(${JOY_X},${JOY_Y}) r=${JOY_R} dash=(${DASH_X},${DASH_Y})"
+
+# Tap START RUN; retry a few times in case the first touch lands before the
+# first menu frame / animation settles.
+tap_start() {
+  # swipe with identical endpoints holds the press ~150ms so a 60fps frame sees it
+  adb shell input swipe "$MENU_SX" "$MENU_SY" "$MENU_SX" "$MENU_SY" 150 >/dev/null 2>&1 || true
+}
+for attempt in 1 2 3; do
+  echo "==> Tapping START RUN at physical ($MENU_SX, $MENU_SY) [attempt $attempt]"
+  tap_start
+  sleep 3
+  if adb logcat -d 2>/dev/null | grep -q 'IRONWAVE: wave 1 start'; then
+    echo "==> Run started"
+    break
+  fi
+done
+sleep 4
 adb exec-out screencap -p > "$OUT/gameplay.png" || true
 
-# Hold the left-rail joystick to the right for ~1.8s and capture mid-drag.
-# Joystick centre (180*0.5, 720*0.54) = (90, 388.8); drag +45px along +x.
-read -r JOY_X JOY_Y < <(canvas_to_phys "$DISPW" "$DISPH" 90 388.8)
-read -r JOY_X2 JOY_Y2 < <(canvas_to_phys "$DISPW" "$DISPH" 135 388.8)
-echo "==> Holding joystick from ($JOY_X, $JOY_Y) to ($JOY_X2, $JOY_Y2)"
-adb shell input swipe "$JOY_X" "$JOY_Y" "$JOY_X2" "$JOY_Y2" 1800 >/dev/null 2>&1 &
+# Hold the joystick to the right for ~1.8s and capture mid-drag.
+echo "==> Holding joystick from ($JOY_X, $JOY_Y) to ($JOY_X2, $JOY_Y)"
+adb shell input swipe "$JOY_X" "$JOY_Y" "$JOY_X2" "$JOY_Y" 1800 >/dev/null 2>&1 &
 SWIPE_PID=$!
 sleep 1
 adb exec-out screencap -p > "$OUT/moving.png" || true
 wait "$SWIPE_PID" 2>/dev/null || true
 sleep 1
 
-# Tap the right-rail DASH button (bottom-left of the 2x2 action pad):
-# border rect centre (1150.6, 399.4) in 1280x720 canvas coords.
-read -r DASH_X DASH_Y < <(canvas_to_phys "$DISPW" "$DISPH" 1150.6 399.4)
+# Tap DASH (bottom-left action button) and capture gameplay after combat.
 echo "==> Tapping DASH at physical ($DASH_X, $DASH_Y)"
-adb shell input swipe "$DASH_X" "$DASH_Y" "$DASH_X" "$DASH_Y" 150 || true
-sleep 3
+adb shell input swipe "$DASH_X" "$DASH_Y" "$DASH_X" "$DASH_Y" 150 >/dev/null 2>&1 || true
+sleep 4
 adb exec-out screencap -p > "$OUT/gameplay2.png" || true
 
 PID2="$(adb shell pidof "$APP_ID" 2>/dev/null | tr -d '\r' | head -n 1)"
@@ -111,6 +138,10 @@ grep -i -E 'raylib|IRONWAVE|AndroidRuntime|FATAL|libc' "$OUT/logcat.txt" > "$OUT
 tail -n 80 "$OUT/logcat-filtered.txt" || true
 
 STATUS=0
+if [ "$READY" -ne 1 ]; then
+  echo "==> Game init log not observed"
+  STATUS=1
+fi
 if [ -z "$PID2" ]; then
   echo "==> Process died during gameplay"
   STATUS=1
@@ -135,6 +166,14 @@ if grep -q 'IRONWAVE: missing asset' "$OUT/logcat.txt"; then
 fi
 if grep -q 'FILEIO: \[assets/[^]]*\] Failed to open' "$OUT/logcat.txt"; then
   echo "==> raylib failed to open an asset"
+  STATUS=1
+fi
+# Verify raylib created a full-display-resolution surface (no 16:9 letterbox).
+if grep -q "Screen size:.*${DISPW} x ${DISPH}" "$OUT/logcat.txt"; then
+  echo "fullscreen_surface=1 (${DISPW}x${DISPH})" | tee "$OUT/fullscreen.txt"
+else
+  echo "==> raylib screen size does not match display ${DISPW}x${DISPH}"
+  grep -E "Screen size|Render size|Upscaling|Downscaling" "$OUT/logcat.txt" | tail -n 10
   STATUS=1
 fi
 echo "==> Smoke test finished (status=$STATUS)"

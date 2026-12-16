@@ -23,7 +23,7 @@ name: Android Native APK
 on:
   workflow_dispatch:
   push:
-    branches: [android-native, main]
+    branches: [android-native, android-fullscreen, main]
     paths:
       - 'src/**'
       - 'assets/**'

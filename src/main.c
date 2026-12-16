@@ -328,6 +328,11 @@ static Assets assets;
 static BotState bot;
 static bool showDebugOverlay = false;
 static RenderTexture2D renderTarget;
+/* Logical render canvas width. Always VW (640) on desktop/web; on Android it is
+ * widened to match the display aspect so gameplay fills the whole screen. */
+static int viewW = VW;
+/* Horizontal offset that centres the 640x360 menu/overlay layouts on a wide canvas. */
+static float uiOffX = 0.0f;
 static bool webTouchActive = false;
 
 /* UI clickable bounds (virtual coordinates) filled by render, consumed by input */
@@ -535,18 +540,38 @@ static bool InArena(Vector2 pos) {
     return pos.x >= WALL_T && pos.x <= WORLD_W - WALL_T && pos.y >= WALL_T && pos.y <= WORLD_H - WALL_T;
 }
 
+/* Menus/overlays keep their original 640x360 layout; on Android's wider canvas
+ * they are centred horizontally as a group (input uses the same offset). */
+static void BeginUiSpace(void) {
+#if defined(PLATFORM_ANDROID)
+    if (uiOffX != 0.0f) {
+        Camera2D cam = { .offset = { uiOffX, 0.0f }, .target = { 0.0f, 0.0f }, .rotation = 0.0f, .zoom = 1.0f };
+        BeginMode2D(cam);
+    }
+#else
+    (void)uiOffX;
+#endif
+}
+static void EndUiSpace(void) {
+#if defined(PLATFORM_ANDROID)
+    if (uiOffX != 0.0f) EndMode2D();
+#endif
+}
+
 /* ------------------------------------------------------------------------- */
-/*  Native Android touch controls                                             */
+/*  Native Android touch controls (overlaid on the fullscreen game)           */
 /* ------------------------------------------------------------------------- */
 #if defined(PLATFORM_ANDROID)
 #define ANDROID_MAX_TOUCHES 16
+#define ANDROID_VIEW_W_MIN 640
+#define ANDROID_VIEW_W_MAX 1000
 
 typedef struct {
-    float sw, sh, rail;
-    Rectangle leftRail, rightRail;
+    float vpX, vpY, vpW, vpH;      /* visible game viewport in window coordinates */
     Vector2 joyCenter;
     float joyRadius;
-    Rectangle btnRect[4]; /* 0 SWAP, 1 GUN, 2 DASH, 3 PAUSE */
+    Rectangle btnRect[4];          /* 0 SWAP, 1 GUN, 2 DASH, 3 PAUSE */
+    float btnPad;                  /* extra hit-test padding around each button */
 } AndroidControls;
 
 static AndroidControls androidCtl;
@@ -558,44 +583,52 @@ static bool androidMouseReleased = false;
 static Vector2 androidMousePos = { 640.0f, 360.0f };
 static int androidCanvasTouchId = -1;
 static int androidJoyId = -1;
-static int androidPressedBtnId = -1;
-static int androidPressedBtn = -1;
+static int androidBtnTouchId[4] = { -1, -1, -1, -1 };
 static float androidMoveX = 0.0f, androidMoveY = 0.0f;
 static bool androidPulseDash = false;
 static bool androidPulsePickup = false;
 static bool androidPulseSwap = false;
 static bool androidPulsePause = false;
 
+/* Adaptive logical canvas width matching the display aspect (360 high). */
+static int AndroidCalcViewW(int sw, int sh) {
+    if (sw < 1) sw = 1;
+    if (sh < 1) sh = 1;
+    int w = (int)lroundf(360.0f * (float)sw / (float)sh);
+    if (w < ANDROID_VIEW_W_MIN) w = ANDROID_VIEW_W_MIN;
+    if (w > ANDROID_VIEW_W_MAX) w = ANDROID_VIEW_W_MAX;
+    return w;
+}
+
 static bool AndroidIdInList(int id, const int *list, int count) {
     for (int i = 0; i < count; ++i) if (list[i] == id) return true;
     return false;
 }
 
-/* Geometry shared by input hit-testing and the rail/control renderer. */
-static void AndroidComputeControls(int sw, int sh) {
-    float rail = fminf((float)sw * 0.145f, (float)sh * 0.25f);
-    if (rail < 48.0f) rail = fminf(48.0f, (float)sw * 0.25f);
-    if (rail > (float)sw * 0.30f) rail = (float)sw * 0.30f;
-    if (rail < 1.0f) rail = 1.0f;
-    androidCtl.sw = (float)sw;
-    androidCtl.sh = (float)sh;
-    androidCtl.rail = rail;
-    androidCtl.leftRail = (Rectangle){ 0.0f, 0.0f, rail, (float)sh };
-    androidCtl.rightRail = (Rectangle){ (float)sw - rail, 0.0f, rail, (float)sh };
-    androidCtl.joyCenter = V2(rail * 0.5f, (float)sh * 0.54f);
-    androidCtl.joyRadius = fmaxf(24.0f, fminf(rail * 0.36f, (float)sh * 0.17f));
-    float pad = rail * 0.09f;
-    float gap = rail * 0.055f;
-    float size = (rail - pad * 2.0f - gap) * 0.5f;
-    if (size < 1.0f) size = 1.0f;
-    float gridH = size * 2.0f + gap;
-    float gx = (float)sw - rail + pad;
-    float gy = ((float)sh - gridH) * 0.5f;
-    if (gy < 20.0f) gy = 20.0f;
-    androidCtl.btnRect[0] = (Rectangle){ gx, gy, size, size };
-    androidCtl.btnRect[1] = (Rectangle){ gx + size + gap, gy, size, size };
-    androidCtl.btnRect[2] = (Rectangle){ gx, gy + size + gap, size, size };
-    androidCtl.btnRect[3] = (Rectangle){ gx + size + gap, gy + size + gap, size, size };
+/* Geometry shared by input hit-testing and the overlay renderer. The controls
+ * sit over the game but clear all HUD panels: joystick bottom ~80.5% height
+ * (weapons panel starts 86%), action pad bottom 78% height (minimap starts 83%). */
+static void AndroidComputeControls(Rectangle vp) {
+    androidCtl.vpX = vp.x;
+    androidCtl.vpY = vp.y;
+    androidCtl.vpW = vp.width;
+    androidCtl.vpH = vp.height;
+    float vw = vp.width, vh = vp.height;
+    androidCtl.joyCenter = V2(vp.x + vw * 0.16f, vp.y + vh * 0.69f);
+    androidCtl.joyRadius = vh * 0.115f;
+    float btnH = vh * 0.175f;
+    float gap = vh * 0.02f;
+    float right = vp.x + vw * 0.975f;
+    float bottom = vp.y + vh * 0.78f;
+    float gridW = btnH * 2.0f + gap;
+    float gridH = btnH * 2.0f + gap;
+    float gx = right - gridW;
+    float gy = bottom - gridH;
+    androidCtl.btnRect[0] = (Rectangle){ gx, gy, btnH, btnH };
+    androidCtl.btnRect[1] = (Rectangle){ gx + btnH + gap, gy, btnH, btnH };
+    androidCtl.btnRect[2] = (Rectangle){ gx, gy + btnH + gap, btnH, btnH };
+    androidCtl.btnRect[3] = (Rectangle){ gx + btnH + gap, gy + btnH + gap, btnH, btnH };
+    androidCtl.btnPad = btnH * 0.03f;
 }
 
 static void AndroidResetJoystick(void) {
@@ -618,16 +651,27 @@ static void AndroidUpdateJoystick(Vector2 p) {
     androidMoveY = dy * inv * mag;
 }
 
+static bool AndroidInJoystickZone(Vector2 p) {
+    float r = androidCtl.joyRadius * 1.15f;
+    float dx = p.x - androidCtl.joyCenter.x;
+    float dy = p.y - androidCtl.joyCenter.y;
+    return dx * dx + dy * dy <= r * r;
+}
+
 static int AndroidHitButton(Vector2 p) {
     for (int i = 0; i < 4; ++i) {
-        if (PointInRect(p, androidCtl.btnRect[i])) return i;
+        Rectangle r = androidCtl.btnRect[i];
+        float pad = androidCtl.btnPad;
+        Rectangle hit = { r.x - pad, r.y - pad, r.width + pad * 2.0f, r.height + pad * 2.0f };
+        if (PointInRect(p, hit)) return i;
     }
     return -1;
 }
 
 /* Poll raylib's multi-touch state once per frame and translate it into:
- *  - a synthetic mouse for the 16:9 canvas (menus, upgrade cards, pause, game over)
- *  - a left-rail virtual joystick and a right-rail 2x2 action pad while playing. */
+ *  - while playing: an overlay joystick + 2x2 action pad (touches outside the
+ *    controls are ignored; auto-aim/fire touch mode handles combat)
+ *  - in menus/overlays: a synthetic mouse for the 640x360 UI content. */
 static void AndroidUpdateTouch(void) {
     int tc = GetTouchPointCount();
     if (tc < 0) tc = 0;
@@ -647,63 +691,62 @@ static void AndroidUpdateTouch(void) {
     androidPulsePause = false;
 
     bool playing = (gameState == ST_PLAYING);
-
-    /* release tracking for joystick / buttons / canvas pointer */
-    if (androidJoyId >= 0 && !AndroidIdInList(androidJoyId, ids, tc)) AndroidResetJoystick();
-    if (androidPressedBtnId >= 0 && !AndroidIdInList(androidPressedBtnId, ids, tc)) {
-        androidPressedBtnId = -1;
-        androidPressedBtn = -1;
-    }
-    bool canvasStillDown = (androidCanvasTouchId >= 0 && AndroidIdInList(androidCanvasTouchId, ids, tc));
-    if (androidCanvasTouchId >= 0 && !canvasStillDown) {
+    if (playing) {
+        /* Gameplay: only overlay controls receive input. */
         androidCanvasTouchId = -1;
         androidMouseDown = false;
-        androidMouseReleased = true;
-    }
-    if (!playing) {
-        AndroidResetJoystick();
-        androidPressedBtnId = -1;
-        androidPressedBtn = -1;
-    }
-    androidMouseDown = canvasStillDown;
-
-    for (int i = 0; i < tc; ++i) {
-        int id = ids[i];
-        Vector2 p = pos[i];
-        bool isNew = !AndroidIdInList(id, androidPrevIds, androidPrevCount);
-
-        if (id == androidCanvasTouchId) {
-            androidMousePos = p;
-            androidMouseDown = true;
-            continue;
+        if (androidJoyId >= 0 && !AndroidIdInList(androidJoyId, ids, tc)) AndroidResetJoystick();
+        for (int b = 0; b < 4; ++b) {
+            if (androidBtnTouchId[b] >= 0 && !AndroidIdInList(androidBtnTouchId[b], ids, tc)) androidBtnTouchId[b] = -1;
         }
-        if (playing) {
+        for (int i = 0; i < tc; ++i) {
+            int id = ids[i];
+            Vector2 p = pos[i];
+            bool isNew = !AndroidIdInList(id, androidPrevIds, androidPrevCount);
             if (id == androidJoyId) { AndroidUpdateJoystick(p); continue; }
-            if (id == androidPressedBtnId) continue;
-            if (!isNew) continue;
-            if (p.x < androidCtl.rail) {
+            bool onHeldButton = false;
+            for (int b = 0; b < 4; ++b) if (androidBtnTouchId[b] == id) { onHeldButton = true; break; }
+            if (onHeldButton || !isNew) continue;
+            if (androidJoyId < 0 && AndroidInJoystickZone(p)) {
                 androidJoyId = id;
                 AndroidUpdateJoystick(p);
                 continue;
             }
-            if (p.x > androidCtl.sw - androidCtl.rail) {
-                int btn = AndroidHitButton(p);
-                if (btn >= 0) {
-                    androidPressedBtnId = id;
-                    androidPressedBtn = btn;
-                    if (btn == 0) androidPulseSwap = true;
-                    else if (btn == 1) androidPulsePickup = true;
-                    else if (btn == 2) androidPulseDash = true;
-                    else androidPulsePause = true;
-                    continue;
-                }
+            int btn = AndroidHitButton(p);
+            if (btn >= 0 && androidBtnTouchId[btn] < 0) {
+                androidBtnTouchId[btn] = id;
+                if (btn == 0) androidPulseSwap = true;
+                else if (btn == 1) androidPulsePickup = true;
+                else if (btn == 2) androidPulseDash = true;
+                else androidPulsePause = true;
             }
         }
-        if (isNew && androidCanvasTouchId < 0) {
-            androidCanvasTouchId = id;
-            androidMousePos = p;
-            androidMouseDown = true;
-            androidMousePressed = true;
+    } else {
+        /* Menus / overlays: any touch drives the synthetic canvas mouse. */
+        AndroidResetJoystick();
+        for (int b = 0; b < 4; ++b) androidBtnTouchId[b] = -1;
+        bool canvasStillDown = (androidCanvasTouchId >= 0 && AndroidIdInList(androidCanvasTouchId, ids, tc));
+        if (androidCanvasTouchId >= 0 && !canvasStillDown) {
+            androidCanvasTouchId = -1;
+            androidMouseDown = false;
+            androidMouseReleased = true;
+        }
+        androidMouseDown = canvasStillDown;
+        for (int i = 0; i < tc; ++i) {
+            int id = ids[i];
+            Vector2 p = pos[i];
+            bool isNew = !AndroidIdInList(id, androidPrevIds, androidPrevCount);
+            if (id == androidCanvasTouchId) {
+                androidMousePos = p;
+                androidMouseDown = true;
+                continue;
+            }
+            if (isNew && androidCanvasTouchId < 0) {
+                androidCanvasTouchId = id;
+                androidMousePos = p;
+                androidMouseDown = true;
+                androidMousePressed = true;
+            }
         }
     }
 
@@ -716,52 +759,56 @@ static void AndroidDrawCenteredText(const char *text, Vector2 center, float font
     DrawTextEx(GetFontDefault(), text, (Vector2){ center.x - size.x * 0.5f, center.y - size.y * 0.5f }, fontSize, spacing, color);
 }
 
+/* Translucent touch controls drawn straight over the fullscreen game; only
+ * visible during ST_PLAYING and laid out to never overlap HUD panels. */
 static void DrawAndroidTouchControls(void) {
-    /* Dark rails always frame the 16:9 canvas; controls only appear while playing. */
-    DrawRectangleRec(androidCtl.leftRail, RGBA(12, 10, 20, 255));
-    DrawRectangleRec(androidCtl.rightRail, RGBA(12, 10, 20, 255));
-    DrawRectangle((int)(androidCtl.rail - 1.0f), 0, 1, (int)androidCtl.sh, RGBA(92, 86, 120, 150));
-    DrawRectangle((int)(androidCtl.sw - androidCtl.rail), 0, 1, (int)androidCtl.sh, RGBA(92, 86, 120, 150));
     if (gameState != ST_PLAYING) return;
+    float vh = androidCtl.vpH;
+    if (vh < 1.0f) return;
 
-    float rail = androidCtl.rail;
-    float labelSize = fmaxf(12.0f, fminf(rail * 0.11f, 26.0f));
-    Color panel = RGBA(24, 21, 36, 235);
-    Color border = RGBA(92, 86, 120, 255);
     Color amber = RGB(255, 188, 74);
     Color cream = RGB(245, 238, 220);
     Color ink = RGB(20, 18, 28);
     Color cyan = RGB(78, 230, 211);
+    Color baseFill = RGBA(12, 10, 20, 145);
 
-    /* left rail: joystick */
-    float moveLabelY = fmaxf(labelSize * 1.2f, androidCtl.joyCenter.y - androidCtl.joyRadius - labelSize * 2.0f);
-    AndroidDrawCenteredText("MOVE", V2(rail * 0.5f, moveLabelY), labelSize, labelSize * 0.08f, amber);
-    DrawCircleV(androidCtl.joyCenter, androidCtl.joyRadius, panel);
-    DrawRing(androidCtl.joyCenter, androidCtl.joyRadius - fmaxf(2.0f, androidCtl.joyRadius * 0.035f), androidCtl.joyRadius, 0.0f, 360.0f, 56, border);
+    /* --- bottom-left: joystick, above the weapons HUD panel --- */
+    float labelSize = fmaxf(12.0f, fminf(vh * 0.028f, 34.0f));
+    AndroidDrawCenteredText("MOVE", V2(androidCtl.joyCenter.x, androidCtl.joyCenter.y - androidCtl.joyRadius - labelSize * 0.95f),
+                            labelSize, labelSize * 0.08f, RGBA(255, 188, 74, 190));
+    DrawCircleV(androidCtl.joyCenter, androidCtl.joyRadius, baseFill);
+    float ringThick = fmaxf(3.0f, androidCtl.joyRadius * 0.07f);
+    DrawRing(androidCtl.joyCenter, androidCtl.joyRadius - ringThick, androidCtl.joyRadius, 0.0f, 360.0f, 64, RGBA(255, 188, 74, 165));
+    DrawCircleV(androidCtl.joyCenter, androidCtl.joyRadius * 0.62f, RGBA(12, 10, 20, 70));
     Vector2 nubPos = { androidCtl.joyCenter.x + androidMoveX * androidCtl.joyRadius * 0.55f,
                        androidCtl.joyCenter.y + androidMoveY * androidCtl.joyRadius * 0.55f };
     float nubR = androidCtl.joyRadius * 0.36f;
     bool joyActive = (androidJoyId >= 0) && (fabsf(androidMoveX) > 0.001f || fabsf(androidMoveY) > 0.001f);
-    DrawCircleV(nubPos, nubR, joyActive ? amber : RGBA(184, 140, 74, 255));
-    DrawCircleV(nubPos, nubR * 0.42f, RGBA(20, 18, 28, 170));
+    DrawCircleV(nubPos, nubR, joyActive ? RGBA(255, 188, 74, 235) : RGBA(255, 188, 74, 180));
+    DrawRing(nubPos, nubR - fmaxf(2.0f, nubR * 0.10f), nubR, 0.0f, 360.0f, 40, RGBA(20, 18, 28, 150));
+    DrawCircleV(nubPos, nubR * 0.40f, RGBA(20, 18, 28, 160));
 
-    /* right rail: 2x2 action pad */
+    /* --- right side: 2x2 action pad, above the minimap --- */
     const char *labels[4] = { "SWAP", "GUN", "DASH", "II" };
     Color accents[4] = { cyan, cyan, amber, cream };
-    float actY = androidCtl.btnRect[0].y - labelSize * 1.05f;
-    if (actY < labelSize * 1.1f) actY = labelSize * 1.1f;
-    AndroidDrawCenteredText("ACTIONS", V2(androidCtl.sw - rail * 0.5f, actY), labelSize, labelSize * 0.08f, cream);
     for (int i = 0; i < 4; ++i) {
         Rectangle r = androidCtl.btnRect[i];
-        bool down = (androidPressedBtn == i && androidPressedBtnId >= 0);
+        bool down = androidBtnTouchId[i] >= 0;
         bool primary = (i == 2);
         Color accent = accents[i];
-        Color fill = primary ? (down ? amber : RGBA(255, 188, 74, 46)) : (down ? accent : panel);
-        Color txt = primary ? (down ? ink : amber) : (down ? ink : cream);
-        Color edge = down ? accent : (primary ? amber : border);
+        Color fill, txt, edge;
+        if (primary) {
+            fill = down ? RGBA(255, 188, 74, 235) : RGBA(255, 188, 74, 58);
+            txt = down ? ink : amber;
+            edge = down ? cream : amber;
+        } else {
+            fill = down ? RGBA(accent.r, accent.g, accent.b, 230) : RGBA(12, 10, 20, 165);
+            txt = down ? ink : cream;
+            edge = down ? accent : RGBA(accent.r, accent.g, accent.b, 190);
+        }
         DrawRectangleRec(r, fill);
-        DrawRectangleLinesEx(r, fmaxf(2.0f, rail * 0.012f), edge);
-        float fs = fmaxf(10.0f, fminf(r.height * 0.28f, r.width * 0.30f));
+        DrawRectangleLinesEx(r, fmaxf(2.0f, r.height * 0.035f), edge);
+        float fs = fmaxf(12.0f, fminf(r.height * 0.30f, r.width * 0.32f));
         AndroidDrawCenteredText(labels[i], V2(r.x + r.width * 0.5f, r.y + r.height * 0.5f), fs, fs * 0.06f, txt);
     }
 }
@@ -2691,7 +2738,7 @@ static void StartRun(void) {
     cameraShake = 0.0f; screenFlash = 0.0f; screenBleed = 0.0f;
     playerDeadHandled = false; newHighScore = false;
     cameraFocus = player.pos;
-    cameraTopLeft = V2(Clampf(player.pos.x - VW * 0.5f, 0.0f, WORLD_W - VW), Clampf(player.pos.y - VH * 0.5f, 0.0f, WORLD_H - VH));
+    cameraTopLeft = V2(Clampf(player.pos.x - viewW * 0.5f, 0.0f, WORLD_W - viewW), Clampf(player.pos.y - VH * 0.5f, 0.0f, WORLD_H - VH));
     gameState = ST_PLAYING;
     stateTime = 0.0f;
     gameOverTimer = 0.0f;
@@ -3289,10 +3336,10 @@ static void UpdateFx(float dt) {
 static void UpdateGameCamera(float dt, bool playing) {
     if (playing) {
         float k = 1.0f - expf(-9.0f * dt);
-        cameraTopLeft.x = Lerpf(cameraTopLeft.x, cameraFocus.x - VW * 0.5f, k);
+        cameraTopLeft.x = Lerpf(cameraTopLeft.x, cameraFocus.x - viewW * 0.5f, k);
         cameraTopLeft.y = Lerpf(cameraTopLeft.y, cameraFocus.y - VH * 0.5f, k);
     }
-    cameraTopLeft.x = Clampf(cameraTopLeft.x, 0.0f, (float)WORLD_W - VW);
+    cameraTopLeft.x = Clampf(cameraTopLeft.x, 0.0f, (float)WORLD_W - viewW);
     cameraTopLeft.y = Clampf(cameraTopLeft.y, 0.0f, (float)WORLD_H - VH);
 }
 
@@ -3343,7 +3390,7 @@ static Vector2 camDraw = { 480.0f, 332.0f };
 static inline Vector2 W2S(Vector2 world) { return (Vector2){ world.x - camDraw.x, world.y - camDraw.y }; }
 static inline bool OnScreen(Vector2 world, float margin) {
     Vector2 s = W2S(world);
-    return s.x > -margin && s.x < VW + margin && s.y > -margin && s.y < VH + margin;
+    return s.x > -margin && s.x < viewW + margin && s.y > -margin && s.y < VH + margin;
 }
 
 static void DrawRotRect(Vector2 center, float angle, float length, float width, Color col) {
@@ -3458,7 +3505,7 @@ static int FloorVariantAt(int tx, int ty) {
 
 static void DrawFloorLayer(void) {
     InitFloorDecals();
-    int tx0 = (int)floorf(camDraw.x / 16.0f), tx1 = (int)floorf((camDraw.x + VW) / 16.0f);
+    int tx0 = (int)floorf(camDraw.x / 16.0f), tx1 = (int)floorf((camDraw.x + viewW) / 16.0f);
     int ty0 = (int)floorf(camDraw.y / 16.0f), ty1 = (int)floorf((camDraw.y + VH) / 16.0f);
     if (tx0 < 0) tx0 = 0;
     if (ty0 < 0) ty0 = 0;
@@ -3482,7 +3529,7 @@ static void DrawFloorLayer(void) {
 
     /* Foundry emblem in the middle of the arena */
     Vector2 c = W2S(V2(WORLD_W * 0.5f, WORLD_H * 0.5f));
-    if (c.x > -170 && c.x < VW + 170 && c.y > -170 && c.y < VH + 170) {
+    if (c.x > -170 && c.x < viewW + 170 && c.y > -170 && c.y < VH + 170) {
         DrawGear(c, 108.0f, 16, 0.0f, RGB(48, 45, 67), RGB(38, 36, 53));
         DrawGear(c, 72.0f, 12, 0.26f, RGB(42, 40, 60), RGB(58, 52, 74));
         DrawCircleV(c, 18.0f, RGB(46, 43, 64));
@@ -3504,8 +3551,8 @@ static void DrawHazardStrip(Vector2 a, Vector2 b, bool horizontal, float thickne
     /* a..b in world coords, along either x or y, drawn in screen coords */
     float x0 = fminf(a.x, b.x), x1 = fmaxf(a.x, b.x), y0 = fminf(a.y, b.y), y1 = fmaxf(a.y, b.y);
     if (horizontal) {
-        if (x1 < camDraw.x - 8 || x0 > camDraw.x + VW + 8) return;
-        int sx0 = (int)fmaxf((float)((int)camDraw.x - 12), x0), sx1 = (int)fminf((float)((int)camDraw.x + VW + 12), x1);
+        if (x1 < camDraw.x - 8 || x0 > camDraw.x + viewW + 8) return;
+        int sx0 = (int)fmaxf((float)((int)camDraw.x - 12), x0), sx1 = (int)fminf((float)((int)camDraw.x + viewW + 12), x1);
         sx0 = (sx0 / 10) * 10; if (sx0 < (int)x0) sx0 += 10;
         for (int x = sx0; x < sx1; x += 10) {
             int block = (x / 10) & 1;
@@ -3526,7 +3573,7 @@ static void DrawHazardStrip(Vector2 a, Vector2 b, bool horizontal, float thickne
 
 static void DrawWallsLayer(void) {
     int cols = WORLD_W / 16, rows = WORLD_H / 16;
-    int tx0 = (int)floorf(camDraw.x / 16.0f), tx1 = (int)floorf((camDraw.x + VW) / 16.0f);
+    int tx0 = (int)floorf(camDraw.x / 16.0f), tx1 = (int)floorf((camDraw.x + viewW) / 16.0f);
     int ty0 = (int)floorf(camDraw.y / 16.0f), ty1 = (int)floorf((camDraw.y + VH) / 16.0f);
     if (tx0 < 0) tx0 = 0;
     if (ty0 < 0) ty0 = 0;
@@ -4082,7 +4129,7 @@ static void DrawParticlesLayer(void) {
         Particle *p = &particles[i];
         if (!p->active || p->type == PT_GHOST) continue;
         Vector2 s = W2S(p->pos);
-        if (s.x < -80 || s.x > VW + 80 || s.y < -80 || s.y > VH + 80) continue;
+        if (s.x < -80 || s.x > viewW + 80 || s.y < -80 || s.y > VH + 80) continue;
         float t = Clampf(p->life / p->maxLife, 0.0f, 1.0f);
         switch (p->type) {
             case PT_SQUARE: {
@@ -4170,7 +4217,7 @@ static void DrawFloatTextsLayer(void) {
         FloatText *t = &texts[i];
         if (!t->active) continue;
         Vector2 s = W2S(t->pos);
-        if (s.x < -80 || s.x > VW + 80 || s.y < -30 || s.y > VH + 30) continue;
+        if (s.x < -80 || s.x > viewW + 80 || s.y < -30 || s.y > VH + 30) continue;
         float a = Clampf(t->life / 0.28f, 0.0f, 1.0f);
         int w = TextWidthPx(t->text, t->scale);
         DrawTextPx(t->text, s.x - w * 0.5f + 1, s.y + 1, t->scale, FadeC(C_INK, a));
@@ -4191,7 +4238,7 @@ static void DrawCratePrompt(void) {
     int w1 = TextWidthPx(line1, 1), w2 = TextWidthPx(line2, 1);
     int pw = (w1 > w2 ? w1 : w2) + 18;
     int px = (int)W2S(crate->pos).x - pw / 2;
-    px = px < 8 ? 8 : (px > VW - pw - 8 ? VW - pw - 8 : px);
+    px = px < 8 ? 8 : (px > viewW - pw - 8 ? viewW - pw - 8 : px);
     int py = (int)W2S(crate->pos).y - 56;
     if (py < 52) py = (int)W2S(crate->pos).y + 22;
     DrawPanelBox(px, py, pw, 28, C_PANEL, col, col);
@@ -4364,7 +4411,7 @@ static void DrawHudWeaponIcon(WeaponType w, int x, int y, Color col) {
 
 static void DrawMinimap(void) {
     const int pw = 82, ph = 54;
-    const int px = VW - 10 - pw, py = VH - 8 - ph;
+    const int px = viewW - 10 - pw, py = VH - 8 - ph;
     DrawPanelBox(px, py, pw, ph, C_PANEL, C_BORDER, C_CYAN);
     int mx = px + 9, my = py + 6, mw = 64, mh = 41;
     DrawRectangle(mx, my, mw, mh, RGB(12, 11, 20));
@@ -4402,7 +4449,7 @@ static void DrawMinimap(void) {
         if (((int)(globalTime * 10.0f) & 1)) DrawRectangle(rx - 1, ry - 1, 2, 2, C_RED);
     }
     /* viewport rectangle */
-    DrawRectangleLinesEx((Rectangle){ mx + cameraTopLeft.x * sc, my + cameraTopLeft.y * sc, VW * sc, VH * sc }, 1.0f, FadeC(C_CREAM, 0.28f));
+    DrawRectangleLinesEx((Rectangle){ mx + cameraTopLeft.x * sc, my + cameraTopLeft.y * sc, (float)viewW * sc, VH * sc }, 1.0f, FadeC(C_CREAM, 0.28f));
     /* player */
     int plx = mx + (int)(player.pos.x * sc), ply = my + (int)(player.pos.y * sc);
     DrawRectangle(plx - 2, ply - 2, 5, 5, C_INK);
@@ -4431,37 +4478,39 @@ static void DrawHud(void) {
     else DrawTextPx("CHARGING", 120.0f, 33.0f, 1, C_DIM);
 
     /* ---- top-right: score ---- */
-    DrawPanelBox(VW - 10 - 186, 8, 186, 40, C_PANEL, C_BORDER, C_AMBER);
+    DrawPanelBox(viewW - 10 - 186, 8, 186, 40, C_PANEL, C_BORDER, C_AMBER);
     if (scoreShown < score) {
         int diff = score - scoreShown;
         scoreShown += (diff > 100 ? diff / 8 : (diff > 10 ? 7 : 2));
         if (scoreShown > score) scoreShown = score;
     }
-    DrawTextPx("SCORE", (float)(VW - 10 - 186 + 10), 16.0f, 1, C_CYAN);
+    DrawTextPx("SCORE", (float)(viewW - 10 - 186 + 10), 16.0f, 1, C_CYAN);
     snprintf(buf, sizeof(buf), "%07d", score);
-    DrawTextPxRight(buf, (float)(VW - 20), 16.0f, 1, C_CREAM);
+    DrawTextPxRight(buf, (float)(viewW - 20), 16.0f, 1, C_CREAM);
     int bestNow = score > saveData.highScore ? score : saveData.highScore;
-    DrawTextPx("BEST", (float)(VW - 10 - 186 + 10), 31.0f, 1, C_DIM);
+    DrawTextPx("BEST", (float)(viewW - 10 - 186 + 10), 31.0f, 1, C_DIM);
     snprintf(buf, sizeof(buf), "%07d", bestNow);
-    DrawTextPxRight(buf, (float)(VW - 20), 31.0f, 1, score > saveData.highScore ? C_YELLOW : C_MUTED);
+    DrawTextPxRight(buf, (float)(viewW - 20), 31.0f, 1, score > saveData.highScore ? C_YELLOW : C_MUTED);
 
-    /* ---- top-center: wave / boss bar ---- */
+    /* ---- top-center: wave / boss bar (centred on the active canvas width) ---- */
+    float hudCx = (float)viewW * 0.5f;
     Enemy *boss = FindEnemyById(bossId);
     if (boss) {
-        DrawPanelBox(202, 6, 236, 42, C_PANEL, boss->enraged ? C_RED : C_ORANGE, C_ORANGE);
-        DrawTextPxCenteredShadow(BossName(), 320.0f, 11.0f, 1, boss->enraged ? C_RED : C_ORANGE, C_INK);
+        int bx = (int)(hudCx - 118.0f);
+        DrawPanelBox(bx, 6, 236, 42, C_PANEL, boss->enraged ? C_RED : C_ORANGE, C_ORANGE);
+        DrawTextPxCenteredShadow(BossName(), hudCx, 11.0f, 1, boss->enraged ? C_RED : C_ORANGE, C_INK);
         float bf = Clampf(boss->hp / boss->maxHp, 0.0f, 1.0f);
-        DrawBarRaw(228, 25, 160, 9, bf, boss->enraged ? C_RED : C_ORANGE, RGB(52, 24, 30));
+        DrawBarRaw(bx + 26, 25, 160, 9, bf, boss->enraged ? C_RED : C_ORANGE, RGB(52, 24, 30));
         snprintf(buf, sizeof(buf), "%d%%", (int)ceilf(bf * 100.0f));
-        DrawTextPxRight(buf, 430.0f, 26.0f, 1, C_CREAM);
+        DrawTextPxRight(buf, (float)(bx + 228), 26.0f, 1, C_CREAM);
     } else {
-        DrawPanelBox(262, 8, 116, 38, C_PANEL, C_BORDER, C_AMBER);
+        DrawPanelBox((int)(hudCx - 58.0f), 8, 116, 38, C_PANEL, C_BORDER, C_AMBER);
         snprintf(buf, sizeof(buf), "WAVE %02d", wave);
-        DrawTextPxCentered(buf, 320.0f, 12.0f, 2, C_CREAM);
+        DrawTextPxCentered(buf, hudCx, 12.0f, 2, C_CREAM);
         int remaining = WaveClearCount();
         if (remaining < 0) remaining = 0;
         snprintf(buf, sizeof(buf), "HOSTILES %02d", remaining);
-        DrawTextPxCentered(buf, 320.0f, 32.0f, 1, remaining > 0 ? C_AMBER : C_GREEN);
+        DrawTextPxCentered(buf, hudCx, 32.0f, 1, remaining > 0 ? C_AMBER : C_GREEN);
     }
 
     /* ---- bottom-left: weapons ---- */
@@ -4494,12 +4543,14 @@ static void DrawHud(void) {
     /* ---- minimap ---- */
     DrawMinimap();
 
-    /* ---- first-run hint strip ---- */
+    /* ---- first-run hint strip: bottom centre between weapons panel and minimap ---- */
     if (hintTimer > 0.0f && gameState == ST_PLAYING && !bot.enabled) {
         float a = Clampf(hintTimer, 0.0f, 1.0f);
-        DrawPanelBox(224, 338, 320, 15, FadeC(C_PANEL, a * 0.92f), FadeC(C_BORDER, a), FadeC(C_AMBER, a));
-        if (webTouchActive) DrawTextPxCentered("JOYSTICK MOVE  //  AUTO-AIM FIRE  //  DASH  //  GUN  //  SWAP", 384.0f, 342.0f, 1, FadeC(C_CREAM, a * 0.92f));
-        else DrawTextPxCentered("WASD MOVE  LMB FIRE  SPACE DASH  E TAKE GUN  Q SWAP", 384.0f, 342.0f, 1, FadeC(C_CREAM, a * 0.92f));
+        float hintCx = (224.0f + ((float)viewW - 92.0f)) * 0.5f;
+        int hintW = (viewW >= 760) ? 360 : 320;
+        DrawPanelBox((int)(hintCx - (float)hintW * 0.5f), 338, hintW, 15, FadeC(C_PANEL, a * 0.92f), FadeC(C_BORDER, a), FadeC(C_AMBER, a));
+        if (webTouchActive) DrawTextPxCentered("JOYSTICK MOVE  //  AUTO-AIM FIRE  //  DASH  //  GUN  //  SWAP", hintCx, 342.0f, 1, FadeC(C_CREAM, a * 0.92f));
+        else DrawTextPxCentered("WASD MOVE  LMB FIRE  SPACE DASH  E TAKE GUN  Q SWAP", hintCx, 342.0f, 1, FadeC(C_CREAM, a * 0.92f));
     }
 
     /* ---- debug overlay (F3) ---- */
@@ -4518,7 +4569,7 @@ static void DrawHud(void) {
 static void DrawCrosshair(void) {
     if (bot.enabled || webTouchActive) return; /* touch mode uses auto-aim; hide the mouse reticle */
     float mx = virtualMouse.x, my = virtualMouse.y;
-    if (mx < -10 || mx > VW + 10 || my < -10 || my > VH + 10) return;
+    if (mx < -10 || mx > (float)viewW + 10 || my < -10 || my > VH + 10) return;
     Vector2 wp = V2Add(cameraTopLeft, virtualMouse);
     bool onTarget = false;
     for (int i = 0; i < MAX_ENEMIES; ++i) {
@@ -4561,25 +4612,26 @@ static void DrawWaveBanner(void) {
 
     int bandY = boss ? 88 : 96;
     int bandH = boss ? 80 : 62;
-    DrawRectangle(0, bandY + slide, VW, bandH, FadeC(RGBA(10, 9, 18, 190), alpha));
-    DrawRectangle(0, bandY + slide, VW, 1, FadeC(C_AMBER, alpha * 0.85f));
-    DrawRectangle(0, bandY + slide + bandH - 1, VW, 1, FadeC(C_AMBER, alpha * 0.85f));
-    DrawRectangle(0, bandY + slide + 2, VW, 1, FadeC(C_AMBER, alpha * 0.25f));
-    DrawRectangle(0, bandY + slide + bandH - 3, VW, 1, FadeC(C_AMBER, alpha * 0.25f));
+    float wcx = (float)viewW * 0.5f;
+    DrawRectangle(0, bandY + slide, viewW, bandH, FadeC(RGBA(10, 9, 18, 190), alpha));
+    DrawRectangle(0, bandY + slide, viewW, 1, FadeC(C_AMBER, alpha * 0.85f));
+    DrawRectangle(0, bandY + slide + bandH - 1, viewW, 1, FadeC(C_AMBER, alpha * 0.85f));
+    DrawRectangle(0, bandY + slide + 2, viewW, 1, FadeC(C_AMBER, alpha * 0.25f));
+    DrawRectangle(0, bandY + slide + bandH - 3, viewW, 1, FadeC(C_AMBER, alpha * 0.25f));
 
     char buf[64];
     if (boss) {
         Color titleCol = bossTier >= 2 ? C_RED : C_ORANGE;
-        DrawTextPxCenteredShadow("WARNING", 320.0f, (float)(bandY + 7 + slide), 4, FadeC(titleCol, alpha), FadeC(C_INK, alpha));
-        DrawTextPxCenteredShadow(BossName(), 320.0f, (float)(bandY + 40 + slide), 2, FadeC(C_CREAM, alpha), FadeC(C_INK, alpha));
+        DrawTextPxCenteredShadow("WARNING", wcx, (float)(bandY + 7 + slide), 4, FadeC(titleCol, alpha), FadeC(C_INK, alpha));
+        DrawTextPxCenteredShadow(BossName(), wcx, (float)(bandY + 40 + slide), 2, FadeC(C_CREAM, alpha), FadeC(C_INK, alpha));
         snprintf(buf, sizeof(buf), "BOSS WAVE %02d", wave);
-        DrawTextPxCentered(buf, 320.0f, (float)(bandY + 63 + slide), 1, FadeC(C_YELLOW, alpha));
+        DrawTextPxCentered(buf, wcx, (float)(bandY + 63 + slide), 1, FadeC(C_YELLOW, alpha));
     } else {
         snprintf(buf, sizeof(buf), "WAVE %02d", waveBannerWave);
         /* thick shadow for the big text */
-        DrawTextPxCentered(buf, 323.0f, (float)(bandY + 10 + slide + 3), 4, FadeC(C_INK, alpha));
-        DrawTextPxCentered(buf, 320.0f, (float)(bandY + 10 + slide), 4, FadeC(C_CREAM, alpha));
-        DrawTextPxCentered(WaveSubtitle(waveBannerWave), 320.0f, (float)(bandY + 42 + slide), 2, FadeC(C_AMBER, alpha));
+        DrawTextPxCentered(buf, wcx + 3.0f, (float)(bandY + 10 + slide + 3), 4, FadeC(C_INK, alpha));
+        DrawTextPxCentered(buf, wcx, (float)(bandY + 10 + slide), 4, FadeC(C_CREAM, alpha));
+        DrawTextPxCentered(WaveSubtitle(waveBannerWave), wcx, (float)(bandY + 42 + slide), 2, FadeC(C_AMBER, alpha));
     }
 }
 
@@ -4809,9 +4861,10 @@ static void DrawUpgradeCard(int index, Rectangle r, bool hovered, int choice, fl
 }
 
 static void DrawUpgradeOverlay(void) {
-    DrawRectangle(0, 0, VW, VH, RGBA(9, 8, 16, 178));
-    DrawRectangle(0, 0, VW, 4, C_AMBER);
-    DrawRectangle(0, VH - 4, VW, 4, C_AMBER);
+    DrawRectangle(0, 0, viewW, VH, RGBA(9, 8, 16, 178));
+    DrawRectangle(0, 0, viewW, 4, C_AMBER);
+    DrawRectangle(0, VH - 4, viewW, 4, C_AMBER);
+    BeginUiSpace();
 
     char line[64];
     snprintf(line, sizeof(line), "WAVE %02d CLEARED", wave);
@@ -4831,13 +4884,15 @@ static void DrawUpgradeOverlay(void) {
         DrawTextPxCentered("UPGRADES STACK FOR THE REST OF THE RUN  //  CHOOSE WISELY", 320.0f, 308.0f, 1, C_DIM);
     }
     DrawTextPxCentered("HP IS RESTORED BY FIELD REPAIR AND NANITE REPAIR", 320.0f, 322.0f, 1, RGBA(105, 100, 128, 220));
+    EndUiSpace();
 }
 
 /* ------------------------------------------------------------------------- */
 /*  Pause & game over overlays                                                */
 /* ------------------------------------------------------------------------- */
 static void DrawPauseOverlay(void) {
-    DrawRectangle(0, 0, VW, VH, RGBA(9, 8, 16, 188));
+    DrawRectangle(0, 0, viewW, VH, RGBA(9, 8, 16, 188));
+    BeginUiSpace();
     DrawPanelBox(110, 36, 420, 280, C_PANEL, C_BORDER, C_AMBER);
     DrawTextPxCentered("PAUSED", 323.0f, 51.0f, 3, C_INK);
     DrawTextPxCentered("PAUSED", 320.0f, 48.0f, 3, C_CREAM);
@@ -4882,13 +4937,15 @@ static void DrawPauseOverlay(void) {
     if (drawn > 14) { /* 7 rows fit in the panel; 13 upgrades max so this is just a safety net */ }
 
     DrawTextPxCentered("ESC RESUME  R RESTART  M MUTE  F11 / SHIFT+ENTER FULLSCREEN", 320.0f, 328.0f, 1, C_MUTED);
+    EndUiSpace();
 }
 
 static void DrawGameOverOverlay(void) {
     float fade = Clampf(gameOverTimer / 0.4f, 0.0f, 1.0f);
-    DrawRectangle(0, 0, VW, VH, FadeC(RGBA(10, 5, 10, 185), fade));
-    DrawRectangle(0, 0, VW, 5, FadeC(C_RED, fade));
-    DrawRectangle(0, VH - 5, VW, 5, FadeC(C_RED, fade));
+    DrawRectangle(0, 0, viewW, VH, FadeC(RGBA(10, 5, 10, 185), fade));
+    DrawRectangle(0, 0, viewW, 5, FadeC(C_RED, fade));
+    DrawRectangle(0, VH - 5, viewW, 5, FadeC(C_RED, fade));
+    BeginUiSpace();
     DrawPanelBox(120, 34, 400, 280, C_PANEL, RGB(118, 44, 54), C_RED);
 
     DrawTextPxCentered("RUN TERMINATED  //  FOUNDRY OVERRUN", 320.0f, 46.0f, 1, C_RED);
@@ -4930,6 +4987,7 @@ static void DrawGameOverOverlay(void) {
     DrawTextPxCentered("DASH THROUGH BULLETS - YOU CANNOT BE HIT MID-DASH.", 320.0f, 254.0f, 1, C_DIM);
     DrawTextPxCentered("CLICK A BUTTON OR USE THE KEYS ABOVE", 320.0f, 270.0f, 1, RGBA(105, 100, 128, 210));
     DrawTextPxCentered("IRONWAVE  //  RUN ENDED", 320.0f, 328.0f, 1, RGBA(140, 120, 130, 210));
+    EndUiSpace();
     (void)fade;
 }
 
@@ -4942,29 +5000,29 @@ static float Hash01(int i) {
 }
 
 static void DrawMenuBackdrop(void) {
-    camDraw.x = floorf(Clampf(480.0f + sinf(globalTime * 0.10f) * 16.0f, 0.0f, WORLD_W - VW));
+    camDraw.x = floorf(Clampf(480.0f + sinf(globalTime * 0.10f) * 16.0f, 0.0f, WORLD_W - viewW));
     camDraw.y = floorf(Clampf(332.0f + cosf(globalTime * 0.083f) * 9.0f, 0.0f, WORLD_H - VH));
     DrawBackdropWorld();
 
     /* dark veil */
-    DrawRectangle(0, 0, VW, VH, RGBA(10, 9, 18, 168));
+    DrawRectangle(0, 0, viewW, VH, RGBA(10, 9, 18, 168));
     for (int i = 0; i < 8; ++i) {
         int a = 26 - i * 3;
-        DrawRectangle(0, i * 3, VW, 3, RGBA(8, 7, 14, (unsigned char)a));
-        DrawRectangle(0, VH - (i + 1) * 3, VW, 3, RGBA(8, 7, 14, (unsigned char)a));
+        DrawRectangle(0, i * 3, viewW, 3, RGBA(8, 7, 14, (unsigned char)a));
+        DrawRectangle(0, VH - (i + 1) * 3, viewW, 3, RGBA(8, 7, 14, (unsigned char)a));
     }
 
     /* giant slow gears framing the screen */
     DrawGear(V2(60.0f, 304.0f), 92.0f, 14, globalTime * 0.10f, RGBA(46, 41, 68, 170), RGBA(22, 20, 34, 200));
     DrawRing(V2(60.0f, 304.0f), 92.0f * 0.58f, 92.0f * 0.60f, 0.0f, 360.0f, 48, RGBA(255, 188, 74, 44));
-    DrawGear(V2(594.0f, 62.0f), 58.0f, 12, -globalTime * 0.14f, RGBA(46, 41, 68, 160), RGBA(22, 20, 34, 190));
-    DrawGear(V2(566.0f, 252.0f), 34.0f, 10, globalTime * 0.24f, RGBA(44, 39, 64, 130), RGBA(22, 20, 34, 160));
+    DrawGear(V2((float)viewW - 46.0f, 62.0f), 58.0f, 12, -globalTime * 0.14f, RGBA(46, 41, 68, 160), RGBA(22, 20, 34, 190));
+    DrawGear(V2((float)viewW - 74.0f, 252.0f), 34.0f, 10, globalTime * 0.24f, RGBA(44, 39, 64, 130), RGBA(22, 20, 34, 160));
 
     /* drifting embers */
     for (int i = 0; i < 34; ++i) {
         float hx = Hash01(i * 3 + 1), hy = Hash01(i * 3 + 2), hs = Hash01(i * 3 + 3);
         float phase = fmodf(globalTime * (0.035f + 0.045f * hs) + hy, 1.0f);
-        float x = hx * VW + sinf(globalTime * (0.5f + hs) + (float)i) * 14.0f;
+        float x = hx * viewW + sinf(globalTime * (0.5f + hs) + (float)i) * 14.0f;
         float y = VH + 12.0f - phase * (VH + 24.0f);
         float a = sinf(phase * PI);
         int sz = (i % 6 == 0) ? 2 : 1;
@@ -4974,8 +5032,6 @@ static void DrawMenuBackdrop(void) {
 }
 
 static void DrawMainMenu(void) {
-    DrawMenuBackdrop();
-
     bool hasLogo = assets.logoOk;
 
     if (!hasLogo) {
@@ -5107,7 +5163,6 @@ static void DrawHowToEnemy(EnemyType type, Vector2 center, float size) {
 
 static void DrawHowToOverlay(void) {
     uiFullscreenBtn = (Rectangle){ 0 };
-    DrawMenuBackdrop();
     DrawPanelBox(36, 20, 568, 322, C_PANEL, C_BORDER, C_AMBER);
     DrawTextPxCentered("HOW TO PLAY", 320.0f, 30.0f, 2, C_CREAM);
     DrawTextPxCentered("FIELD MANUAL 01  //  SURVIVAL PROTOCOL", 320.0f, 48.0f, 1, C_CYAN);
@@ -5165,8 +5220,11 @@ static void DrawHowToOverlay(void) {
 }
 
 static void DrawMenu(void) {
+    DrawMenuBackdrop();
+    BeginUiSpace();
     if (menuPage == 0) DrawMainMenu();
     else DrawHowToOverlay();
+    EndUiSpace();
 }
 
 /* ------------------------------------------------------------------------- */
@@ -5180,10 +5238,10 @@ static void DrawLowHpVignette(void) {
     int a = (int)(k * pulse * 105.0f);
     if (a <= 0) return;
     Color c = RGBA(255, 48, 70, (unsigned char)a);
-    DrawRectangle(0, 0, VW, 16, c);
-    DrawRectangle(0, VH - 16, VW, 16, c);
+    DrawRectangle(0, 0, viewW, 16, c);
+    DrawRectangle(0, VH - 16, viewW, 16, c);
     DrawRectangle(0, 16, 10, VH - 32, c);
-    DrawRectangle(VW - 10, 16, 10, VH - 32, c);
+    DrawRectangle(viewW - 10, 16, 10, VH - 32, c);
 }
 
 static void DrawOffscreenBossIndicator(void) {
@@ -5192,11 +5250,11 @@ static void DrawOffscreenBossIndicator(void) {
     if (!boss) return;
     Vector2 s = W2S(boss->pos);
     /* keep well clear of the HUD panels */
-    if (s.x >= 26.0f && s.x <= VW - 26.0f && s.y >= 56.0f && s.y <= VH - 68.0f) return;
+    if (s.x >= 26.0f && s.x <= (float)viewW - 26.0f && s.y >= 56.0f && s.y <= VH - 68.0f) return;
 
-    Vector2 center = V2(VW * 0.5f, 175.0f);
+    Vector2 center = V2((float)viewW * 0.5f, 175.0f);
     Vector2 dir = V2Norm(V2Sub(s, center));
-    float hw = 254.0f, hh = 116.0f;
+    float hw = (float)viewW * 0.5f - 66.0f, hh = 116.0f;
     float tx = fabsf(dir.x) > 0.0001f ? hw / fabsf(dir.x) : 100000.0f;
     float ty = fabsf(dir.y) > 0.0001f ? hh / fabsf(dir.y) : 100000.0f;
     float t = fminf(tx, ty);
@@ -5219,7 +5277,7 @@ static void DrawOffscreenBossIndicator(void) {
     char label[32];
     snprintf(label, sizeof(label), "FOREMAN");
     Vector2 lp = V2Sub(p, V2Scale(dir, 18.0f));
-    lp.x = Clampf(lp.x, 30.0f, VW - 30.0f);
+    lp.x = Clampf(lp.x, 30.0f, (float)viewW - 30.0f);
     lp.y = Clampf(lp.y, 60.0f, VH - 72.0f);
     int tw = TextWidthPx(label, 1);
     DrawRectangle((int)lp.x - tw / 2 - 4, (int)lp.y - 3, tw + 8, 11, RGBA(14, 12, 22, 225));
@@ -5236,7 +5294,7 @@ static void DrawGame(void) {
     float shake = cameraShake;
     float shx = sinf(globalTime * 137.0f) * shake * 0.9f + sinf(globalTime * 71.0f) * shake * 0.35f;
     float shy = cosf(globalTime * 113.0f) * shake * 0.9f + cosf(globalTime * 61.0f) * shake * 0.35f;
-    camDraw.x = floorf(Clampf(cameraTopLeft.x + shx, 0.0f, (float)WORLD_W - VW));
+    camDraw.x = floorf(Clampf(cameraTopLeft.x + shx, 0.0f, (float)WORLD_W - viewW));
     camDraw.y = floorf(Clampf(cameraTopLeft.y + shy, 0.0f, (float)WORLD_H - VH));
 
     DrawBackdropWorld();
@@ -5256,7 +5314,7 @@ static void DrawGame(void) {
     }
     if (gameState == ST_PLAYING || gameState == ST_UPGRADE || gameState == ST_PAUSED) DrawLowHpVignette();
     if (screenFlash > 0.0f) {
-        DrawRectangle(0, 0, VW, VH, FadeC(screenFlashColor, Clampf(screenFlash * 0.55f, 0.0f, 0.5f)));
+        DrawRectangle(0, 0, viewW, VH, FadeC(screenFlashColor, Clampf(screenFlash * 0.55f, 0.0f, 0.5f)));
     }
 
     if (gameState == ST_UPGRADE) DrawUpgradeOverlay();
@@ -5279,7 +5337,7 @@ static void StartRunAtWave(int startWave) {
     bossId = -1;
     player.pos = V2(WORLD_W * 0.5f, WORLD_H * 0.5f);
     cameraFocus = player.pos;
-    cameraTopLeft = V2(Clampf(player.pos.x - VW * 0.5f, 0.0f, WORLD_W - VW), Clampf(player.pos.y - VH * 0.5f, 0.0f, WORLD_H - VH));
+    cameraTopLeft = V2(Clampf(player.pos.x - viewW * 0.5f, 0.0f, WORLD_W - viewW), Clampf(player.pos.y - VH * 0.5f, 0.0f, WORLD_H - VH));
     wave = startWave - 1;
     StartWave(startWave);
     TraceLog(LOG_INFO, "IRONWAVE: jumped to wave %d via IRONWAVE_WAVE", startWave);
@@ -5296,19 +5354,29 @@ static void GameFrame(void) {
     if (sw < 1) sw = 1;
     if (sh < 1) sh = 1;
 #if defined(PLATFORM_ANDROID)
-    /* Reserve dedicated touch rails on both sides so on-screen controls never
-     * cover the HUD/minimap; the 16:9 canvas stays centred between them. */
-    AndroidComputeControls(sw, sh);
-    float androidAvailW = (float)sw - 2.0f * androidCtl.rail;
-    gameViewScale = fminf(androidAvailW / (float)VW, (float)sh / (float)VH);
+    /* Edge-to-edge fullscreen: adaptive canvas width matching the display aspect
+     * (e.g. 780 at 20:9, 800 at 2400x1080, 640 at 16:9). Rebuild the render
+     * target if the screen size/aspect changed. */
+    int wantW = AndroidCalcViewW(sw, sh);
+    if (wantW != viewW || renderTarget.texture.width != wantW) {
+        viewW = wantW;
+        if (renderTarget.texture.id != 0) UnloadRenderTexture(renderTarget);
+        renderTarget = LoadRenderTexture(viewW, VH);
+        SetTextureFilter(renderTarget.texture, TEXTURE_FILTER_POINT);
+    }
+    uiOffX = (float)(viewW - VW) * 0.5f;
+    gameViewScale = fminf((float)sw / (float)viewW, (float)sh / (float)VH);
     if (gameViewScale < 0.01f) gameViewScale = 0.01f;
-    gameViewport.width = (float)VW * gameViewScale;
+    gameViewport.width = (float)viewW * gameViewScale;
     gameViewport.height = (float)VH * gameViewScale;
     gameViewport.x = ((float)sw - gameViewport.width) * 0.5f;
     gameViewport.y = ((float)sh - gameViewport.height) * 0.5f;
+    AndroidComputeControls(gameViewport);
     AndroidUpdateTouch();
     windowMouseRaw = androidMousePos;
 #else
+    viewW = VW;
+    uiOffX = 0.0f;
     gameViewScale = fminf((float)sw / (float)VW, (float)sh / (float)VH);
     gameViewport.width = (float)VW * gameViewScale;
     gameViewport.height = (float)VH * gameViewScale;
@@ -5318,6 +5386,10 @@ static void GameFrame(void) {
 #endif
     virtualMouse = V2((windowMouseRaw.x - gameViewport.x) / gameViewScale,
                       (windowMouseRaw.y - gameViewport.y) / gameViewScale);
+#if defined(PLATFORM_ANDROID)
+    /* Menus/overlays are drawn in the 640x360 layout space shifted by uiOffX. */
+    if (gameState != ST_PLAYING) virtualMouse.x -= uiOffX;
+#endif
 
     UpdateFullscreenHotkeys();
     if (IsKeyPressed(KEY_M)) ToggleMute();
@@ -5340,6 +5412,9 @@ static void GameFrame(void) {
             break;
         case ST_PAUSED:
             UpdatePaused(dt);
+#if defined(PLATFORM_ANDROID)
+            UpdateGameCamera(dt, false); /* keep camera clamped if the canvas resized */
+#endif
             break;
         case ST_GAMEOVER:
             UpdateGameOver(dt);
@@ -5357,7 +5432,7 @@ static void GameFrame(void) {
 
     BeginDrawing();
     ClearBackground(BLACK);
-    DrawTexturePro(renderTarget.texture, (Rectangle){ 0, 0, (float)VW, -(float)VH }, gameViewport, V2(0, 0), 0.0f, WHITE);
+    DrawTexturePro(renderTarget.texture, (Rectangle){ 0, 0, (float)viewW, -(float)VH }, gameViewport, V2(0, 0), 0.0f, WHITE);
 #if defined(PLATFORM_ANDROID)
     DrawAndroidTouchControls();
 #endif
@@ -5370,7 +5445,13 @@ int main(void) {
     if (rngState == 0) rngState = 0x1234567u;
 
     SetConfigFlags(FLAG_WINDOW_RESIZABLE | FLAG_VSYNC_HINT);
+#if defined(PLATFORM_ANDROID)
+    /* 0x0 asks raylib to use the native display resolution/fullscreen surface
+     * instead of letterboxing a fixed 1280x720 16:9 framebuffer. */
+    InitWindow(0, 0, "IRONWAVE");
+#else
     InitWindow(1280, 720, "IRONWAVE");
+#endif
     {
         char iconPath[1280];
         if (ResolveAssetPath("assets/icon.png", iconPath, sizeof(iconPath))) {
@@ -5422,7 +5503,14 @@ int main(void) {
     }
 
     TraceLog(LOG_INFO, "IRONWAVE: flags bot=%d god=%d autostart=%d waveOverride=%d", (int)bot.enabled, (int)bot.god, (int)bot.autoStart, startWaveOverride);
+#if defined(PLATFORM_ANDROID)
+    viewW = AndroidCalcViewW(GetScreenWidth(), GetScreenHeight());
+    uiOffX = (float)(viewW - VW) * 0.5f;
+    renderTarget = LoadRenderTexture(viewW, VH);
+    TraceLog(LOG_INFO, "IRONWAVE: android fullscreen canvas %dx%d (screen %dx%d)", viewW, VH, GetScreenWidth(), GetScreenHeight());
+#else
     renderTarget = LoadRenderTexture(VW, VH);
+#endif
     SetTextureFilter(renderTarget.texture, TEXTURE_FILTER_POINT);
 
     gameState = ST_MENU;

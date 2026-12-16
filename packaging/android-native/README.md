@@ -54,15 +54,42 @@ which resolves to APK entry `assets/assets/logo.png`.
 
 All guarded by `#if defined(PLATFORM_ANDROID)`; desktop and web builds unchanged.
 
+- **Edge-to-edge fullscreen**: `InitWindow(0, 0, "IRONWAVE")` on Android uses the
+  native display resolution instead of a letterboxed 1280x720 surface. Logic runs
+  on an adaptive logical canvas `viewW x 360`, where
+  `viewW = clamp(round(360 * screenW / screenH), 640, 1000)` (780 for 2340x1080,
+  800 for 2400x1080, 640 for 16:9), rendered to a matching `RenderTexture2D` and
+  scaled uniformly to fill the window with no 16:9 pillarboxing or side rails.
+  Camera, world culling, HUD panels, minimap, crosshair, wave banner, boss
+  indicator and touch/mouse mapping all use `viewW`; top-center HUD panels are
+  centred at `viewW/2` and right HUD/minimap stay anchored to `viewW - 10`.
+  The render target is recreated if the screen aspect changes.
+- **Menus / overlays**: keep their 640x360 layout; on the wider Android canvas
+  they are centred with a 2D camera offset `uiOffX = (viewW - 640) / 2` (input
+  applies the same offset), while backdrops/veil bands span the full `viewW`.
+  Title, how-to, upgrade cards, pause and game-over screens fill the whole
+  display edge-to-edge (a single wide target, no second render target).
+- **Touch controls overlaid on the game** (no reserved columns; controls only
+  drawn during `ST_PLAYING`), in native window coordinates:
+  - Joystick bottom-left: centre `(16% W, 69% H)`, radius `11.5% H` — spans
+    ~57.5%–80.5% height, clearing the weapons panel (starts 86.1%).
+  - 2x2 action pad (SWAP / GUN / DASH amber / II pause): buttons `17.5% H`,
+    gap `2% H`, right edge `97.5% W`, bottom edge `78% H` — starts at ~41% height
+    and clears both the score panel (ends ~13%) and the minimap (starts 82.8%).
+  - Translucent dark fills + amber/cyan/cream outlines, raylib default font.
+  - Only touches starting inside the joystick base zone (`1.15 * radius`) drive
+    movement (0.16 deadzone, multi-touch by pointer ID); buttons hit-test their
+    drawn rects + 3% padding and fire one-frame DASH/GUN/SWAP/PAUSE pulses into
+    the existing auto-aim touch mode. Touches elsewhere during gameplay are
+    ignored. Menus/overlays use a synthetic mouse mapped through the viewport.
+- **Hint strip**: bottom-centre between the weapons panel and minimap, width
+  320 (360 when `viewW >= 760`), clear of all overlay controls.
 - `ResolveAssetPath()` returns project-relative asset paths directly (assets are
   read through raylib's `--wrap=fopen` / `AAssetManager` hook).
 - `InitSavePath()` uses `GetAndroidApp()->activity->internalDataPath/ironwave.sav`.
-- Input wrappers (`InputMouseDown/Pressed/Released`) combine desktop mouse with a
-  viewport-filtered synthetic mouse on Android (rail touches never click the UI).
-- Native touch layer: left rail virtual joystick (0.16 deadzone), right rail 2x2
-  action pad (SWAP / GUN / DASH / PAUSE) firing one-frame pulses into the existing
-  gameplay touch mode (auto-aim + auto-fire in range), multi-touch by pointer ID.
-- Dedicated rails (`rail = min(sw*0.145, sh*0.25)`, clamped) frame a centred
-  16:9 canvas so on-screen controls never cover the HUD/minimap. Rails/controls
-  are drawn in window space after the game canvas; controls appear only while
-  `ST_PLAYING`. Menus/upgrade/pause/game-over accept taps across the canvas.
+- `InputMouseDown/Pressed/Released` combine desktop mouse with the Android
+  synthetic touch-mouse for canvas UI/aim/fire.
+
+Caveat: displays narrower than 16:9 (e.g. 4:3 tablets) clamp `viewW` to 640 and
+keep uniform aspect (small letterbox bars) so the 640-wide HUD panels never
+overlap; 16:9 and all wider phone aspects (18:9–21:9+) fill the display.
