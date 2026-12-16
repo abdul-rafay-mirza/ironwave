@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=IRONWAVE
+GenericName=Arena Wave Shooter
+Comment=Top-down pixel-art arena wave shooter written in C with raylib
+Exec=/home/rafay/Projects/ironwave/run.sh
+TryExec=/home/rafay/Projects/ironwave/run.sh
+Path=/home/rafay/Projects/ironwave
+Icon=ironwave
+Terminal=false
+Categories=Game;ActionGame;
+Keywords=game;shooter;arena;pixel;raylib;waves;roguelite;top-down;
+StartupNotify=true
+StartupWMClass=IRONWAVE

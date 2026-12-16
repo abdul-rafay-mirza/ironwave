@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.ironwave.IRONWAVE</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>IRONWAVE</name>
+  <summary>Top-down pixel-art arena wave shooter</summary>
+  <developer id="io.github.ironwave">
+    <name>IRONWAVE contributors</name>
+  </developer>
+  <description>
+    <p>
+      IRONWAVE is a top-down pixel-art arena wave shooter. You are the last foundry
+      knight in the Cog-7 district, holding out against an endless clockwork swarm.
+    </p>
+    <p>
+      Grab new guns from supply crates, stack upgrades after every wave, dash through
+      bullet patterns, and scrap the Foreman every fifth wave. All pixel art, music,
+      and sound effects are original and procedurally generated.
+    </p>
+    <ul>
+      <li>Endless waves with escalating enemies and five bosses</li>
+      <li>Five weapons and thirteen stackable upgrades</li>
+      <li>Original synthwave soundtrack and 23 synthesized sound effects</li>
+      <li>Keyboard and mouse controls with windowed or fullscreen play</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">io.github.ironwave.IRONWAVE.desktop</launchable>
+  <url type="homepage">https://github.com/abdul-rafay-mirza/ironwave</url>
+  <url type="bugtracker">https://github.com/abdul-rafay-mirza/ironwave/issues</url>
+  <provides>
+    <binary>ironwave</binary>
+  </provides>
+  <categories>
+    <category>Game</category>
+    <category>ActionGame</category>
+  </categories>
+  <keywords>
+    <keyword>game</keyword>
+    <keyword>shooter</keyword>
+    <keyword>arena</keyword>
+    <keyword>pixel</keyword>
+    <keyword>raylib</keyword>
+    <keyword>roguelite</keyword>
+  </keywords>
+  <content_rating type="oars-1.1">
+    <content_attribute id="violence-cartoon">moderate</content_attribute>
+  </content_rating>
+  <releases>
+    <release version="1.0.0" date="2026-12-16">
+      <description>
+        <p>First cross-platform release: Flatpak bundle and Windows x86_64 zip.</p>
+      </description>
+    </release>
+  </releases>
+</component>

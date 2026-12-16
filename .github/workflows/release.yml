@@ -1,0 +1,355 @@
+name: Release
+
+# Builds downloadable packages and publishes them as a GitHub Release.
+#
+# Trigger it in one of two ways:
+#   1. Push a version tag:            git tag v1.0.0 && git push origin v1.0.0
+#   2. Actions -> Release -> Run workflow:
+#        - from the Tags tab (choose "v1.0.0" under "Use workflow from"), or
+#        - from main and type "v1.0.0" into the "tag" input.
+#
+# Outputs attached to the release (and kept as workflow artifacts):
+#   IRONWAVE-windows-x86_64.zip
+#   IRONWAVE-x86_64.flatpak
+#   IRONWAVE-linux-x86_64.tar.gz
+#   SHA256SUMS.txt
+#
+# Requires the Flatpak manifest at packaging/flatpak/io.github.ironwave.IRONWAVE.yml
+# and the vendored packaging/vendor/raylib-6.2.tar.gz. If Flatpak packaging is
+# not ready, delete the `flatpak` job and remove it from `release.needs` (see
+# docs/PUBLISHING.md, "Skipping the Flatpak job"). The release step downloads
+# and uploads `IRONWAVE-*` files, so it adapts to whichever packages exist.
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: >-
+          Release tag to create or update (for example v1.0.0). Leave blank when
+          running the workflow from a tag ref.
+        required: false
+        default: ''
+        type: string
+
+# Least privilege by default; only the release job may write to the repo.
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  RAYLIB_VERSION: '6.2'
+  FLATPAK_MANIFEST: packaging/flatpak/io.github.ironwave.IRONWAVE.yml
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # Resolve and validate the release tag before spending time on builds.
+  # ---------------------------------------------------------------------------
+  prepare:
+    name: Validate release tag
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - name: Resolve release tag
+        id: tag
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          TAG="${INPUT_TAG:-}"
+          if [ -z "$TAG" ] && [ "$REF_TYPE" = "tag" ]; then
+            TAG="$REF_NAME"
+          fi
+          if [ -z "$TAG" ]; then
+            echo "::error title=No release tag::This workflow was started manually from a branch without a tag. Re-run it from the Tags tab (Actions > Release > Run workflow > 'Use workflow from': Tag v1.0.0), or type a tag such as v1.0.0 into the 'tag' input. Nothing was built or published."
+            exit 1
+          fi
+          if [ "$REF_TYPE" = "tag" ] && [ "$TAG" != "$REF_NAME" ]; then
+            echo "::error title=Tag mismatch::The 'tag' input ($TAG) does not match the tag ref being built ($REF_NAME). Leave the input empty when running from a tag."
+            exit 1
+          fi
+          case "$TAG" in
+            v*) ;;
+            *) echo "::warning title=Unusual tag::'$TAG' does not start with 'v'. The release will still be created, but vX.Y.Z is the convention." ;;
+          esac
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "Releasing tag: $TAG"
+
+  # ---------------------------------------------------------------------------
+  # Linux native build -> IRONWAVE-linux-x86_64.tar.gz
+  # (portable tarball for users who do not want Flatpak; also proves `make` works)
+  # ---------------------------------------------------------------------------
+  linux-native:
+    name: Linux native build
+    needs: prepare
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake pkg-config curl ca-certificates \
+            libasound2-dev libx11-dev libxrandr-dev libxinerama-dev \
+            libxcursor-dev libxi-dev libgl1-mesa-dev
+
+      - name: Build and install raylib ${{ env.RAYLIB_VERSION }}
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 5 --retry-delay 5 -o raylib-src.tar.gz \
+            "https://github.com/raysan5/raylib/archive/refs/tags/${RAYLIB_VERSION}.tar.gz"
+          tar xzf raylib-src.tar.gz
+          cmake -S "raylib-${RAYLIB_VERSION}" -B raylib-build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DBUILD_EXAMPLES=OFF \
+            -DBUILD_SHARED_LIBS=OFF \
+            -DCMAKE_INSTALL_PREFIX=/usr/local
+          cmake --build raylib-build --parallel
+          sudo cmake --install raylib-build
+          sudo ldconfig
+          # raylib 6.2's generated raylib.pc leaves Libs.private empty, so a
+          # static raylib would fail to link (`pkg-config --libs raylib` only
+          # returns -lraylib). Add raylib's system libraries to the Libs line
+          # so `make` produces a self-contained binary (no libraylib.so needed
+          # on players' machines).
+          sudo sed -i 's|^Libs: \(.*\)$|Libs: \1 -lGL -lm -lpthread -ldl -lrt -lX11|' \
+            /usr/local/lib/pkgconfig/raylib.pc
+          pkg-config --modversion raylib
+          pkg-config --libs raylib
+
+      - name: Build IRONWAVE
+        run: |
+          set -euo pipefail
+          make
+          test -x build/ironwave
+          file build/ironwave
+          ldd build/ironwave
+          if ldd build/ironwave | grep -q 'libraylib'; then
+            echo "::error title=Dynamic raylib::build/ironwave links against libraylib.so; the tarball would not run on machines without raylib installed."
+            exit 1
+          fi
+          if ldd build/ironwave | grep -q 'not found'; then
+            echo "::error title=Unresolved libraries::build/ironwave has missing shared libraries."
+            exit 1
+          fi
+
+      - name: Package Linux tarball
+        run: |
+          set -euo pipefail
+          rm -rf dist
+          mkdir -p dist/IRONWAVE
+          cp build/ironwave dist/IRONWAVE/ironwave
+          cp run.sh dist/IRONWAVE/run.sh
+          cp README.md LICENSE THIRD_PARTY_NOTICES.md dist/IRONWAVE/
+          cp -r assets dist/IRONWAVE/assets
+          chmod +x dist/IRONWAVE/ironwave dist/IRONWAVE/run.sh
+          tar -C dist -czf dist/IRONWAVE-linux-x86_64.tar.gz IRONWAVE
+          rm -rf dist/IRONWAVE
+          ls -la dist
+          tar tzf dist/IRONWAVE-linux-x86_64.tar.gz | head -n 20
+
+      - name: Upload Linux tarball artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: IRONWAVE-linux-x86_64
+          path: dist/IRONWAVE-linux-x86_64.tar.gz
+          if-no-files-found: error
+
+  # ---------------------------------------------------------------------------
+  # Windows cross-compile -> IRONWAVE-windows-x86_64.zip
+  # Layout: IRONWAVE/IRONWAVE.exe, IRONWAVE/README.txt, IRONWAVE/LICENSE.txt,
+  #         IRONWAVE/assets/{audio,sprites,icon.png,logo.png,...}
+  #
+  # Preferred path: run the same script used locally, packaging/build_windows.sh
+  # (cross-compiles raylib 6.2 + IRONWAVE with the icon/manifest/version
+  # resource and verifies the zip). If that script is ever removed, an inline
+  # fallback builds the same layout with MinGW-w64 and raylib's prebuilt
+  # Windows release.
+  # ---------------------------------------------------------------------------
+  windows:
+    name: Windows x86_64 build
+    needs: prepare
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Install MinGW-w64 toolchain and packaging tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            gcc-mingw-w64-x86-64 binutils-mingw-w64-x86-64 \
+            make cmake python3 zip unzip curl ca-certificates file
+
+      - name: Build Windows package
+        run: |
+          set -euo pipefail
+          if [ -f packaging/build_windows.sh ]; then
+            echo "==> Using packaging/build_windows.sh"
+            bash packaging/build_windows.sh
+          else
+            echo "::warning title=packaging/build_windows.sh missing::Falling back to the inline MinGW-w64 build."
+            curl -fsSL --retry 5 --retry-delay 5 -o raylib-win64.zip \
+              "https://github.com/raysan5/raylib/releases/download/${RAYLIB_VERSION}/raylib-${RAYLIB_VERSION}_win64_mingw-w64.zip"
+            unzip -q raylib-win64.zip -d raylib-win64
+            RAYLIB_DIR="$(echo raylib-win64/raylib-*_win64_mingw-w64)"
+            test -f "$RAYLIB_DIR/include/raylib.h"
+
+            EXTRA_OBJS=""
+            RC_FILE="$(find packaging/windows -maxdepth 1 -name '*.rc' 2>/dev/null | sort | head -n 1 || true)"
+            if [ -n "$RC_FILE" ]; then
+              # ironwave.rc references ironwave.ico / ironwave.manifest by bare
+              # filename, so compile it from its own directory.
+              (cd packaging/windows && x86_64-w64-mingw32-windres -O coff \
+                -o ../.build-fallback.res "$(basename "$RC_FILE")")
+              EXTRA_OBJS="packaging/.build-fallback.res"
+            fi
+
+            rm -rf dist/IRONWAVE-windows-x86_64.zip dist/IRONWAVE
+            mkdir -p dist/IRONWAVE/assets
+            x86_64-w64-mingw32-gcc -std=c11 -O2 -Wall -Wextra -Wno-unused-function \
+              -mwindows -I"$RAYLIB_DIR/include" src/main.c $EXTRA_OBJS \
+              -o dist/IRONWAVE/IRONWAVE.exe \
+              -L"$RAYLIB_DIR/lib" -lraylib -lopengl32 -lgdi32 -lwinmm -static -lm
+            cp -r assets/. dist/IRONWAVE/assets/
+            rm -f dist/IRONWAVE/assets/audio/manifest.txt dist/IRONWAVE/assets/sprites/manifest.txt
+            if [ -f packaging/windows/README.txt ]; then
+              cp packaging/windows/README.txt dist/IRONWAVE/README.txt
+            else
+              cp README.md dist/IRONWAVE/README.md
+            fi
+            cp LICENSE dist/IRONWAVE/LICENSE.txt
+            rm -f packaging/.build-fallback.res
+            (cd dist && zip -r -q -9 IRONWAVE-windows-x86_64.zip IRONWAVE)
+            rm -rf dist/IRONWAVE
+          fi
+          test -f dist/IRONWAVE-windows-x86_64.zip
+          ls -la dist
+          python3 - <<'PY'
+          import zipfile
+          z = zipfile.ZipFile("dist/IRONWAVE-windows-x86_64.zip")
+          names = z.namelist()
+          assert "IRONWAVE/IRONWAVE.exe" in names, "IRONWAVE/IRONWAVE.exe missing from zip"
+          assert any(n.startswith("IRONWAVE/assets/") for n in names), "assets missing from zip"
+          print(f"zip OK: {len(names)} entries, {z.getinfo('IRONWAVE/IRONWAVE.exe').file_size} byte exe")
+          PY
+
+      - name: Upload Windows zip artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: IRONWAVE-windows-x86_64
+          path: dist/IRONWAVE-windows-x86_64.zip
+          if-no-files-found: error
+
+  # ---------------------------------------------------------------------------
+  # Flatpak bundle -> IRONWAVE-x86_64.flatpak
+  # Requires packaging/flatpak/io.github.ironwave.IRONWAVE.yml (runtime
+  # org.kde.Platform//6.11) and packaging/vendor/raylib-6.2.tar.gz (the
+  # manifest's archive source). Runs inside the official Flathub build
+  # container (flatpak-builder + Flathub remote + xvfb preinstalled), which is
+  # the usage documented by flatpak/flatpak-github-actions. Keep the container
+  # tag in sync with the runtime version in the manifest (kde-6.11 <-> 6.11).
+  # ---------------------------------------------------------------------------
+  flatpak:
+    name: Flatpak bundle
+    needs: prepare
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/flathub-infra/flatpak-github-actions:kde-6.11
+      options: --privileged
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Check Flatpak manifest and vendored raylib are present
+        run: |
+          set -euo pipefail
+          if [ ! -f "$FLATPAK_MANIFEST" ]; then
+            echo "::error title=Missing Flatpak manifest::Expected '$FLATPAK_MANIFEST' but it was not found. Add the manifest (see packaging/README.md) or remove the 'flatpak' job and its reference in release.needs (see docs/PUBLISHING.md, 'Skipping the Flatpak job')."
+            exit 1
+          fi
+          # The manifest references ../vendor/raylib-6.2.tar.gz (relative to
+          # packaging/flatpak/) as an archive source, so the vendored tarball
+          # must be committed to the repository.
+          if ! grep -q 'raylib-6.2.tar.gz' "$FLATPAK_MANIFEST"; then
+            echo "::warning title=Manifest changed::The manifest no longer mentions raylib-6.2.tar.gz - skipping the vendored-tarball check."
+          elif [ ! -f packaging/vendor/raylib-6.2.tar.gz ]; then
+            echo "::error title=Missing vendored raylib tarball::packaging/flatpak/io.github.ironwave.IRONWAVE.yml references packaging/vendor/raylib-6.2.tar.gz, but that file is not in the repository. Commit it (about 51 MB, under GitHub's 100 MB file limit) or switch the manifest source to a url: + sha256: entry. See docs/PUBLISHING.md, 'Flatpak job'."
+            exit 1
+          fi
+          ls -la "$(dirname "$FLATPAK_MANIFEST")" packaging/vendor/raylib-6.2.tar.gz
+
+      - name: Build Flatpak bundle
+        uses: flatpak/flatpak-github-actions/flatpak-builder@v6
+        with:
+          manifest-path: ${{ env.FLATPAK_MANIFEST }}
+          bundle: IRONWAVE-x86_64.flatpak
+          arch: x86_64
+          cache-key: flatpak-builder-${{ github.sha }}
+          run-tests: false
+          upload-artifact: false
+
+      - name: Verify bundle
+        run: |
+          set -euo pipefail
+          test -s IRONWAVE-x86_64.flatpak
+          ls -la IRONWAVE-x86_64.flatpak
+          file IRONWAVE-x86_64.flatpak || true
+
+      - name: Upload Flatpak bundle artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: IRONWAVE-flatpak
+          path: IRONWAVE-x86_64.flatpak
+          if-no-files-found: error
+
+  # ---------------------------------------------------------------------------
+  # Release: download all artifacts, write checksums, create/update the Release.
+  # Re-running the workflow for the same tag updates the existing release and
+  # replaces assets with the same names.
+  # ---------------------------------------------------------------------------
+  release:
+    name: Publish GitHub Release
+    needs: [prepare, linux-native, windows, flatpak]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download build artifacts
+        uses: actions/download-artifact@v8
+        with:
+          path: dist
+          pattern: IRONWAVE-*
+          merge-multiple: true
+
+      - name: Generate SHA-256 checksums
+        run: |
+          set -euo pipefail
+          cd dist
+          ls -la
+          sha256sum IRONWAVE-* > SHA256SUMS.txt
+          echo "----- SHA256SUMS.txt -----"
+          cat SHA256SUMS.txt
+
+      - name: Create or update GitHub Release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ needs.prepare.outputs.tag }}
+          name: IRONWAVE ${{ needs.prepare.outputs.tag }}
+          generate_release_notes: true
+          draft: false
+          prerelease: false
+          fail_on_unmatched_files: true
+          files: |
+            dist/IRONWAVE-*
+            dist/SHA256SUMS.txt

@@ -1,0 +1,68 @@
+name: Bug report
+description: Report a crash, visual glitch, audio problem, or gameplay bug.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping make IRONWAVE better! Please fill in as much as you can.
+        Tip: the in-game **F12** key saves a screenshot to `screenshots/` — attach it if the bug is visual.
+  - type: dropdown
+    id: platform
+    attributes:
+      label: How are you running IRONWAVE?
+      options:
+        - Windows (IRONWAVE.exe from the release zip)
+        - Linux (Flatpak bundle)
+        - Linux (native build from source / tarball)
+        - Built from source on another OS
+        - Other / not sure
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Release tag (for example v1.0.0), commit hash, or "built from source".
+      placeholder: v1.0.0
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Describe the bug, including the exact error message or crash text if you saw one.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Start a run
+        2. Reach wave 5 (The Foreman)
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect to happen?
+    validations:
+      required: false
+  - type: input
+    id: system
+    attributes:
+      label: System details
+      description: OS + version, GPU/driver, desktop (KDE/GNOME/…), and whether fullscreen was on.
+      placeholder: Windows 11 24H2, NVIDIA RTX 3060 / CachyOS KDE Wayland, AMD RX 6800
+    validations:
+      required: false
+  - type: textarea
+    id: extras
+    attributes:
+      label: Screenshots, logs, or save file
+      description: Drag and drop images here. If audio is involved, mention whether the title screen shows AUDIO ON and whether pressing M helps.
+    validations:
+      required: false

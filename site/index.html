@@ -1,0 +1,603 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>IRONWAVE — top-down pixel-art arena wave shooter</title>
+  <meta name="description" content="IRONWAVE is a free, open-source top-down pixel-art arena wave shooter written in C with raylib. Download for Windows or Linux (Flatpak), or build from source.">
+  <meta name="theme-color" content="#16141f">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="IRONWAVE — arena wave shooter">
+  <meta property="og:description" content="The last foundry knight vs. the endless clockwork swarm. Free and open source (MIT). Download for Windows or Linux.">
+  <link rel="icon" type="image/png" href="icon.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="#top">
+        <img src="icon.png" alt="" width="34" height="34">
+        <span>IRON<b>WAVE</b></span>
+      </a>
+      <nav class="nav" aria-label="Page sections">
+        <a href="#features">Features</a>
+        <a href="#controls">Controls</a>
+        <a href="#download">Download</a>
+        <a href="#source">Source</a>
+        <a href="#verify">Checksums</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="hazard" aria-hidden="true"></div>
+
+  <main id="top">
+
+    <!-- ================================================================== -->
+    <!-- HERO                                                               -->
+    <!-- ================================================================== -->
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="wrap hero-grid">
+        <div>
+          <p class="eyebrow">Free &amp; open source · v1.0 · C11 + raylib</p>
+          <h1 id="hero-title">IRON<span class="accent">WAVE</span></h1>
+          <p class="tagline">
+            The last foundry knight vs. the endless clockwork swarm.
+            <strong>Top-down pixel-art arena wave shooter.</strong>
+          </p>
+          <p class="sub">
+            Grab a new gun from supply crates, stack upgrades after every wave, dash through
+            bullet patterns, and scrap <em>The Foreman</em> every fifth wave. Single-player,
+            mouse + keyboard, 100% original pixel art and synthwave audio.
+          </p>
+
+          <ul class="badges" aria-label="Project facts">
+            <li class="hot">MIT License</li>
+            <li>Windows x86_64</li>
+            <li class="cool">Linux Flatpak</li>
+            <li>C11 · raylib 6</li>
+          </ul>
+
+          <div class="downloads" id="download">
+            <div class="btn-row">
+              <a class="btn btn-amber" id="btn-windows" data-repolink="/releases/latest"
+                 href="https://github.com/abdul-rafay-mirza/ironwave/releases/latest">
+                <span class="btn-os">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4.6 10.6 3.5v8.1H3V4.6Zm8.8-1.3L21 2v9.6h-9.2V3.3ZM3 12.8h7.6V21L3 19.9v-7.1Zm8.8 0H21V22l-9.2-1.3v-7.9Z"/></svg>
+                  <span>Download for Windows</span>
+                </span>
+                <span class="btn-meta" id="meta-windows">Windows 10/11 · x86_64 zip</span>
+              </a>
+
+              <a class="btn btn-cyan" id="btn-flatpak" data-repolink="/releases/latest"
+                 href="https://github.com/abdul-rafay-mirza/ironwave/releases/latest">
+                <span class="btn-os">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 3 6.7v10.6L12 22l9-4.7V6.7L12 2Zm0 2.3 6.6 3.4L12 11.1 5.4 7.7 12 4.3ZM5 9.6l6 3.1v6.6l-6-3.2V9.6Zm8 9.7v-6.6l6-3.1v6.5l-6 3.2Z"/></svg>
+                  <span>Download for Linux (Flatpak)</span>
+                </span>
+                <span class="btn-meta" id="meta-flatpak">Single-file Flatpak bundle</span>
+              </a>
+            </div>
+
+            <div class="alt-links">
+              <a id="link-linux-tar" data-repolink="/releases/latest"
+                 href="https://github.com/abdul-rafay-mirza/ironwave/releases/latest">Linux tarball (advanced)</a>
+              <a id="link-checksums" data-repolink="/releases/latest"
+                 href="https://github.com/abdul-rafay-mirza/ironwave/releases/latest">SHA-256 checksums</a>
+              <a id="link-releases" data-repolink="/releases"
+                 href="https://github.com/abdul-rafay-mirza/ironwave/releases">All releases</a>
+              <a data-repolink="" id="link-source-top"
+                 href="https://github.com/abdul-rafay-mirza/ironwave">View source on GitHub</a>
+            </div>
+
+            <p class="release-note" id="release-note" role="status" aria-live="polite">
+              Looking up the latest release…
+            </p>
+          </div>
+        </div>
+
+        <aside class="cabinet" aria-label="Build information">
+          <div class="cabinet-top">
+            <img class="cabinet-icon" src="icon.png" alt="IRONWAVE icon: a brass gear with a glowing teal core" width="132" height="132">
+            <div>
+              <h2>Foundry terminal</h2>
+              <p class="build-name" id="release-version">Latest release</p>
+              <p class="build-meta" id="release-meta">Reading release data from GitHub…</p>
+            </div>
+          </div>
+
+          <ul class="stats" aria-label="Game content at a glance">
+            <li><b>5</b><span>Guns</span></li>
+            <li><b>13</b><span>Upgrades</span></li>
+            <li><b>7</b><span>Enemy types</span></li>
+            <li><b>3</b><span>Music tracks</span></li>
+            <li><b>23</b><span>SFX</span></li>
+            <li><b>∞</b><span>Waves</span></li>
+          </ul>
+
+          <div class="cabinet-foot">
+            <span class="led">Windows · Flatpak · Source</span>
+            <span>640×360 px art</span>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <div class="hazard" aria-hidden="true"></div>
+
+    <!-- ================================================================== -->
+    <!-- FEATURES                                                           -->
+    <!-- ================================================================== -->
+    <section id="features" aria-labelledby="features-title">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="kicker">// What you are getting into</p>
+          <h2 class="section-title" id="features-title">A foundry overrun by clockwork</h2>
+          <p class="lead">
+            You are a 100 HP foundry knight holding the line in the Cog-7 district.
+            Everything you see and hear was generated from scratch for this game.
+          </p>
+        </div>
+
+        <ul class="cards">
+          <li class="card">
+            <h3>Endless swarm</h3>
+            <p>Grunts, Runners, Spitters, Splitters, charging Brutes and golden elites scale up
+              every wave. Every 5th wave is a boss fight against <strong>The Foreman</strong>
+              (Mk-II, Prime, Omega…) who enrages below 50% HP.</p>
+          </li>
+          <li class="card">
+            <h3>Five guns, one knight</h3>
+            <p>The Rivet Pistol never runs dry. Crack open supply crates for the Scattergun,
+              Rattler SMG, Rail Driver or Boom Lobber — each with its own feel, kick and
+              ammo pool.</p>
+          </li>
+          <li class="card">
+            <h3>13 stacking upgrades</h3>
+            <p>After every wave, pick 1 of 3 upgrade cards. Stack crit lenses, twin barrels,
+              piercing cores, dash coils, plate armor and more across a run.</p>
+          </li>
+          <li class="card">
+            <h3>Hand-built pixel art</h3>
+            <p>640×360 sprites, a custom 5×7 bitmap pixel font, telegraphed attacks, muzzle
+              flashes, screen shake and a crisp letterboxed canvas in windowed or fullscreen
+              mode.</p>
+          </li>
+          <li class="card">
+            <h3>Synthwave soundtrack</h3>
+            <p>Three seamless looping music tracks and 23 sound effects, all synthesized in
+              code — no recorded samples, no third-party audio.</p>
+          </li>
+          <li class="card">
+            <h3>Open source, MIT</h3>
+            <p>One C11 source file plus a tiny bitmap font, rendered with raylib. Read it,
+              mod it, rebuild it with <code>make</code>, or just download a package and play.</p>
+          </li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- ================================================================== -->
+    <!-- CONTROLS                                                           -->
+    <!-- ================================================================== -->
+    <section id="controls" class="band" aria-labelledby="controls-title">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="kicker">// Field manual</p>
+          <h2 class="section-title" id="controls-title">Controls</h2>
+          <p class="lead">Mouse and keyboard only (no gamepad support yet). Menus also work with
+            the keyboard: <kbd>Enter</kbd> confirms, <kbd>Esc</kbd> goes back.</p>
+        </div>
+
+        <div class="table-frame" tabindex="0" role="region" aria-label="Controls table (scrolls horizontally on small screens)">
+          <table class="controls">
+            <thead>
+              <tr><th scope="col">Action</th><th scope="col">Input</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>Move</td><td><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or arrow keys</td></tr>
+              <tr><td>Aim</td><td>Mouse</td></tr>
+              <tr><td>Fire</td><td>Hold left mouse button</td></tr>
+              <tr><td>Dash (invulnerable)</td><td><kbd>Space</kbd> or <kbd>Left Shift</kbd></td></tr>
+              <tr><td>Swap between Rivet Pistol and special gun</td><td><kbd>Q</kbd></td></tr>
+              <tr><td>Take a gun from a nearby supply crate</td><td><kbd>E</kbd></td></tr>
+              <tr><td>Pick an upgrade card</td><td>Left click, or <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd></td></tr>
+              <tr><td>Pause / resume</td><td><kbd>Esc</kbd> or <kbd>P</kbd></td></tr>
+              <tr><td>Toggle fullscreen</td><td><kbd>F11</kbd> or <kbd>Shift</kbd> + <kbd>Enter</kbd></td></tr>
+              <tr><td>Mute / unmute</td><td><kbd>M</kbd></td></tr>
+              <tr><td>Screenshot (saved to <code>screenshots/</code>)</td><td><kbd>F12</kbd></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="controls-note">
+          The game starts unmuted; if you hear nothing, press <kbd>M</kbd> and check the title
+          screen shows <code>AUDIO ON</code>. Your high score is saved on exit (Windows:
+          <code>%APPDATA%\IRONWAVE\ironwave.sav</code>; Linux: <code>~/.local/share/ironwave/ironwave.sav</code>).
+        </p>
+      </div>
+    </section>
+
+    <!-- ================================================================== -->
+    <!-- HOW TO RUN                                                         -->
+    <!-- ================================================================== -->
+    <section id="run" aria-labelledby="run-title">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="kicker">// Pick your platform</p>
+          <h2 class="section-title" id="run-title">How to install and play</h2>
+          <p class="lead">
+            The two buttons at the top always point at the newest release. Here is exactly what
+            to do with the file once it lands in your Downloads folder.
+          </p>
+        </div>
+
+        <div class="run-grid">
+
+          <!-- Windows -->
+          <article class="run-card">
+            <h3>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4.6 10.6 3.5v8.1H3V4.6Zm8.8-1.3L21 2v9.6h-9.2V3.3ZM3 12.8h7.6V21L3 19.9v-7.1Zm8.8 0H21V22l-9.2-1.3v-7.9Z"/></svg>
+              Windows 10 / 11
+            </h3>
+            <p class="run-sub">64-bit Windows · <span data-asset="windows">IRONWAVE-windows-x86_64.zip</span></p>
+            <ol>
+              <li>Download the zip with the amber button above.</li>
+              <li>Unzip it anywhere (for example <code>Documents\IRONWAVE</code>).
+                Right-click the zip → <em>Extract All…</em>.</li>
+              <li>Open the extracted <code>IRONWAVE</code> folder and double-click
+                <code>IRONWAVE.exe</code>.</li>
+              <li>Keep the <code>assets</code> folder next to <code>IRONWAVE.exe</code> — it holds
+                the sprites and audio. Do not run the exe from inside the zip preview.</li>
+            </ol>
+            <p class="small">
+              The exe is not code-signed, so Windows SmartScreen may show
+              “Windows protected your PC”. Click <em>More info</em> → <em>Run anyway</em>, or
+              verify the SHA-256 checksum below first.
+            </p>
+          </article>
+
+          <!-- Linux Flatpak -->
+          <article class="run-card cyan">
+            <h3>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 3 6.7v10.6L12 22l9-4.7V6.7L12 2Zm0 2.3 6.6 3.4L12 11.1 5.4 7.7 12 4.3ZM5 9.6l6 3.1v6.6l-6-3.2V9.6Zm8 9.7v-6.6l6-3.1v6.5l-6 3.2Z"/></svg>
+              Linux (Flatpak)
+            </h3>
+            <p class="run-sub">Recommended on any distro · <span data-asset="flatpak">IRONWAVE-x86_64.flatpak</span></p>
+            <ol>
+              <li>Install Flatpak if you do not have it yet.
+                <div class="codeblock">
+                  <pre><code id="cmd-install-flatpak">sudo pacman -S flatpak</code></pre>
+                  <button class="copy-btn" type="button" data-copy-target="cmd-install-flatpak" aria-label="Copy command">Copy</button>
+                </div>
+                <div class="small">On Debian/Ubuntu use <code>sudo apt install flatpak</code>; on
+                  Fedora use <code>sudo dnf install flatpak</code>.</div>
+              </li>
+              <li>Download the <code>.flatpak</code> bundle above, open a terminal in your Downloads
+                folder and install it:
+                <div class="codeblock">
+                  <pre><code id="cmd-flatpak-install">flatpak install --user ./<span data-asset="flatpak">IRONWAVE-x86_64.flatpak</span></code></pre>
+                  <button class="copy-btn" type="button" data-copy-target="cmd-flatpak-install" aria-label="Copy command">Copy</button>
+                </div>
+              </li>
+              <li>Launch <strong>IRONWAVE</strong> from your application launcher (KDE Menu,
+                GNOME overview, …), or run:
+                <div class="codeblock">
+                  <pre><code id="cmd-flatpak-run">flatpak run io.github.ironwave.IRONWAVE</code></pre>
+                  <button class="copy-btn" type="button" data-copy-target="cmd-flatpak-run" aria-label="Copy command">Copy</button>
+                </div>
+              </li>
+            </ol>
+            <p class="small">
+              If Flatpak cannot find the runtime, add Flathub once:
+              <code>flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo</code>
+              — then run the install command again. In KDE Discover you can also open the
+              downloaded <code>.flatpak</code> file directly.
+            </p>
+          </article>
+
+          <!-- Source / tarball -->
+          <article class="run-card violet" id="source">
+            <h3>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.4 16.6 4.8 12l4.6-4.6L8 6 2 12l6 6 1.4-1.4Zm5.2 0L19.2 12l-4.6-4.6L16 6l6 6-6 6-1.4-1.4ZM13.9 4.3l-3.8 15.4 1.9.5 3.8-15.4-1.9-.5Z"/></svg>
+              From source / tarball
+            </h3>
+            <p class="run-sub">For developers and tinkerers</p>
+            <ol>
+              <li>Clone the repository (or download the
+                <a id="link-linux-tar-2" data-repolink="/releases/latest" href="https://github.com/abdul-rafay-mirza/ironwave/releases/latest">portable Linux tarball</a>):
+                <div class="codeblock">
+                  <pre><code id="cmd-clone"><span class="c">git clone</span> https://github.com/<span data-repotext="repo">abdul-rafay-mirza/ironwave</span>.git
+<span class="c">cd</span> ironwave</code></pre>
+                  <button class="copy-btn" type="button" data-copy-target="cmd-clone" aria-label="Copy command">Copy</button>
+                </div>
+              </li>
+              <li>Build and run (needs a C11 compiler, <code>make</code>, <code>pkg-config</code> and
+                raylib 6.x installed):
+                <div class="codeblock">
+                  <pre><code id="cmd-make">make &amp;&amp; ./run.sh</code></pre>
+                  <button class="copy-btn" type="button" data-copy-target="cmd-make" aria-label="Copy command">Copy</button>
+                </div>
+              </li>
+              <li>Portable tarball alternative: extract
+                <span data-asset="lintar">IRONWAVE-linux-x86_64.tar.gz</span>, then run
+                <code>./run.sh</code> inside the <code>IRONWAVE</code> folder. It expects system
+                X11/OpenGL/ALSA libraries — if it will not start on your distro, use the Flatpak.
+              </li>
+            </ol>
+            <p class="small">
+              Read the full manual, weapon tables and developer flags in the
+              <a data-repolink="#readme" id="link-readme" href="https://github.com/abdul-rafay-mirza/ironwave#readme">README</a>,
+              or report a problem in
+              <a data-repolink="/issues" id="link-issues" href="https://github.com/abdul-rafay-mirza/ironwave/issues">Issues</a>.
+            </p>
+          </article>
+        </div>
+
+        <!-- Verify downloads -->
+        <div class="verify" id="verify">
+          <div class="note-box">
+            <h3>Verify your download (Linux)</h3>
+            <p>Put the downloaded files and <code>SHA256SUMS.txt</code> in one folder, then run:</p>
+            <div class="codeblock">
+              <pre><code id="cmd-sha-linux">sha256sum -c SHA256SUMS.txt</code></pre>
+              <button class="copy-btn" type="button" data-copy-target="cmd-sha-linux" aria-label="Copy command">Copy</button>
+            </div>
+          </div>
+          <div class="note-box">
+            <h3>Verify your download (Windows)</h3>
+            <p>In PowerShell, compare the output with the matching line in <code>SHA256SUMS.txt</code>:</p>
+            <div class="codeblock">
+              <pre><code id="cmd-sha-windows">Get-FileHash .\<span data-asset="windows">IRONWAVE-windows-x86_64.zip</span> -Algorithm SHA256</code></pre>
+              <button class="copy-btn" type="button" data-copy-target="cmd-sha-windows" aria-label="Copy command">Copy</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div class="hazard" aria-hidden="true"></div>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <div class="footer-grid">
+        <div class="footer-brand">
+          <img src="icon.png" alt="" width="28" height="28">
+          <span>IRONWAVE</span>
+        </div>
+        <div class="footer-links">
+          <a data-repolink="" href="https://github.com/abdul-rafay-mirza/ironwave">Source code</a>
+          <a data-repolink="/releases" href="https://github.com/abdul-rafay-mirza/ironwave/releases">Releases</a>
+          <a data-repolink="/issues" href="https://github.com/abdul-rafay-mirza/ironwave/issues">Issues</a>
+          <a data-repolink="/blob/main/LICENSE" href="https://github.com/abdul-rafay-mirza/ironwave/blob/main/LICENSE">MIT License</a>
+          <a data-repolink="/blob/main/THIRD_PARTY_NOTICES.md" href="https://github.com/abdul-rafay-mirza/ironwave/blob/main/THIRD_PARTY_NOTICES.md">Third-party notices</a>
+        </div>
+      </div>
+      <p class="footer-note">
+        IRONWAVE is free software released under the MIT License. Built with
+        <a href="https://www.raylib.com/" rel="noopener">raylib</a> (zlib license) and bundled
+        with its own permissive third-party components. All game art, audio and fonts are
+        original and generated from scratch for this project. This page has no trackers, no
+        cookies and no external dependencies.
+      </p>
+    </div>
+  </footer>
+
+  <script>
+  /* ========================================================================
+     IRONWAVE landing page script — finds the latest release assets.
+
+     HOW REPO DETECTION WORKS
+       - On GitHub Pages (https://<owner>.github.io/<repo>/) the owner and repo
+         are read from the address bar automatically.
+       - While previewing locally (file:// or http://localhost), the fallback
+         below is used, or you can pass ?repo=owner/repo in the URL.
+
+     >>> EDIT THIS FALLBACK if your GitHub username or repository name differs.
+         It is only used for local previews and non-GitHub-Pages hosting;
+         on GitHub Pages the value is detected automatically.
+     ======================================================================== */
+  (function () {
+    "use strict";
+
+    var FALLBACK_REPO = "abdul-rafay-mirza/ironwave";
+
+    function detectRepo() {
+      try {
+        var q = new URLSearchParams(window.location.search).get("repo");
+        if (q && /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(q)) return q;
+      } catch (e) { /* very old browser: ignore */ }
+
+      var host = window.location.hostname || "";
+      var m = host.match(/^([A-Za-z0-9-]+)\.github\.io$/i);
+      if (m) {
+        var owner = m[1];
+        var segs = window.location.pathname.split("/").filter(Boolean);
+        var first = segs[0] || "";
+        if (first && !/\.html?$/i.test(first)) return owner + "/" + first;
+        return owner + "/" + owner + ".github.io";
+      }
+      return FALLBACK_REPO;
+    }
+
+    var repo = detectRepo();
+    var base = "https://github.com/" + repo;
+
+    function byId(id) { return document.getElementById(id); }
+    function each(list, fn) { Array.prototype.forEach.call(list, fn); }
+
+    /* ---- Wire static links to the detected repository ------------------- */
+    each(document.querySelectorAll("[data-repolink]"), function (el) {
+      el.setAttribute("href", base + el.getAttribute("data-repolink"));
+    });
+    each(document.querySelectorAll('[data-repotext="repo"]'), function (el) {
+      el.textContent = repo;
+    });
+
+    function fmtSize(n) {
+      if (typeof n !== "number") return "";
+      if (n < 1024) return n + " B";
+      if (n < 1048576) return (n / 1024).toFixed(0) + " KB";
+      return (n / 1048576).toFixed(1) + " MB";
+    }
+
+    function setAssetNames(asset, names) {
+      if (!asset) return;
+      each(document.querySelectorAll('[data-asset="' + names + '"]'), function (el) {
+        el.textContent = asset.name;
+      });
+    }
+
+    function fallback(message) {
+      var latest = base + "/releases/latest";
+      byId("btn-windows").setAttribute("href", latest);
+      byId("btn-flatpak").setAttribute("href", latest);
+      byId("meta-windows").textContent = "Open the latest release page";
+      byId("meta-flatpak").textContent = "Open the latest release page";
+      byId("release-version").textContent = "Latest release";
+      byId("release-meta").textContent = "Live lookup unavailable";
+      var note = byId("release-note");
+      note.classList.add("warn");
+      note.textContent = (message || "Live release lookup unavailable") +
+        " — the buttons open the latest release page on GitHub, where every package is listed.";
+    }
+
+    function wire(release) {
+      var tag = release.tag_name || "latest";
+      var assets = release.assets || [];
+
+      function find(re) {
+        for (var i = 0; i < assets.length; i++) {
+          if (re.test(assets[i].name)) return assets[i];
+        }
+        return null;
+      }
+
+      var win = find(/windows.*\.zip$/i);
+      var flatpak = find(/\.flatpak$/i);
+      var linuxTar = find(/linux.*\.tar\.gz$/i);
+      var sums = find(/^sha256sums\.txt$/i) || find(/sha256/i);
+
+      var latest = base + "/releases/latest";
+
+      function wireButton(btnId, metaId, asset, missingText) {
+        var btn = byId(btnId);
+        var meta = byId(metaId);
+        if (asset) {
+          btn.setAttribute("href", asset.browser_download_url);
+          meta.textContent = asset.name + (asset.size ? " · " + fmtSize(asset.size) : "");
+        } else {
+          btn.setAttribute("href", latest);
+          meta.textContent = missingText;
+        }
+      }
+
+      wireButton("btn-windows", "meta-windows", win, "Not in this release — open release page");
+      wireButton("btn-flatpak", "meta-flatpak", flatpak, "Not in this release — open release page");
+
+      byId("link-linux-tar").setAttribute("href", linuxTar ? linuxTar.browser_download_url : latest);
+      var tar2 = byId("link-linux-tar-2");
+      if (tar2) tar2.setAttribute("href", linuxTar ? linuxTar.browser_download_url : latest);
+      byId("link-checksums").setAttribute("href", sums ? sums.browser_download_url : latest);
+
+      setAssetNames(win, "windows");
+      setAssetNames(flatpak, "flatpak");
+      setAssetNames(linuxTar, "lintar");
+
+      var dateStr = "";
+      if (release.published_at) {
+        var d = new Date(release.published_at);
+        if (!isNaN(d.getTime())) {
+          dateStr = d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+        }
+      }
+
+      byId("release-version").textContent = tag;
+      byId("release-meta").textContent = dateStr ? "Published " + dateStr : "Latest published release";
+
+      var note = byId("release-note");
+      note.classList.remove("warn");
+      var found = [win, flatpak, linuxTar].filter(Boolean).length;
+      note.textContent = "Latest release: " + tag + (dateStr ? " (" + dateStr + ")" : "") +
+        (found ? " · download buttons point directly at the release files." :
+                 " · see the release page for available files.");
+    }
+
+    function loadLatest() {
+      if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo)) {
+        fallback("Repository not configured yet (edit FALLBACK_REPO in site/index.html)");
+        return;
+      }
+      fetch("https://api.github.com/repos/" + repo + "/releases/latest", {
+        headers: { "Accept": "application/vnd.github+json" }
+      })
+        .then(function (res) {
+          if (!res.ok) throw new Error("GitHub API returned HTTP " + res.status);
+          return res.json();
+        })
+        .then(wire)
+        .catch(function () {
+          fallback("Live release lookup unavailable (no release yet, rate limit, or offline)");
+        });
+    }
+
+    /* ---- Give each code block a slim bar with the copy button ----------- */
+    each(document.querySelectorAll(".codeblock"), function (block) {
+      var btn = block.querySelector(".copy-btn");
+      var pre = block.querySelector("pre");
+      if (!btn || !pre) return;
+      var bar = document.createElement("div");
+      bar.className = "codebar";
+      var label = document.createElement("span");
+      label.className = "codebar-label";
+      label.textContent = "terminal";
+      bar.appendChild(label);
+      bar.appendChild(btn);
+      block.insertBefore(bar, pre);
+    });
+
+    /* ---- Copy-to-clipboard buttons -------------------------------------- */
+    each(document.querySelectorAll(".copy-btn"), function (btn) {
+      btn.addEventListener("click", function () {
+        var target = byId(btn.getAttribute("data-copy-target"));
+        if (!target) return;
+        var text = (target.innerText || target.textContent || "").trim();
+
+        function done() {
+          btn.textContent = "Copied";
+          btn.classList.add("copied");
+          window.setTimeout(function () {
+            btn.textContent = "Copy";
+            btn.classList.remove("copied");
+          }, 1600);
+        }
+
+        function legacyCopy() {
+          try {
+            var ta = document.createElement("textarea");
+            ta.value = text;
+            ta.setAttribute("readonly", "");
+            ta.style.position = "fixed";
+            ta.style.opacity = "0";
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand("copy");
+            document.body.removeChild(ta);
+            done();
+          } catch (e) { /* clipboard blocked: user can select the text manually */ }
+        }
+
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(done, legacyCopy);
+        } else {
+          legacyCopy();
+        }
+      });
+    });
+
+    loadLatest();
+  })();
+  </script>
+</body>
+</html>

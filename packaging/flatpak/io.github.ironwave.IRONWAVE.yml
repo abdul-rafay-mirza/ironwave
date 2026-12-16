@@ -1,0 +1,76 @@
+app-id: io.github.ironwave.IRONWAVE
+runtime: org.kde.Platform
+runtime-version: '6.11'
+sdk: org.kde.Sdk
+command: ironwave
+finish-args:
+  - --share=ipc
+  - --socket=x11
+  - --socket=wayland
+  - --socket=pulseaudio
+  - --device=dri
+  - --env=IRONWAVE_FLATPAK=1
+modules:
+  # raylib 6.2, built as a static library (X11/GLFW desktop backend).
+  # Fetched from the upstream release archive and pinned by sha256.
+  - name: raylib
+    buildsystem: cmake
+    builddir: true
+    config-opts:
+      - -DCMAKE_BUILD_TYPE=Release
+      - -DBUILD_EXAMPLES=OFF
+      - -DBUILD_SHARED_LIBS=OFF
+      - -DUSE_EXTERNAL_GLFW=OFF
+    sources:
+      - type: archive
+        url: https://github.com/raysan5/raylib/archive/refs/tags/6.2.tar.gz
+        sha256: df7a13129b1bec9e73a6962efff170beba310ee6eab8f94cd000b7316b4db5ee
+        strip-components: 1
+    cleanup:
+      - /include
+      - /lib/cmake
+      - /lib/pkgconfig
+      - /lib/libraylib.a
+      - /share/raylib
+
+  # The game itself. Assets are installed to /app/assets so that
+  # ResolveAssetPath() finds them via exeDir/../assets from /app/bin/ironwave.
+  - name: ironwave
+    buildsystem: simple
+    build-commands:
+      - gcc -std=c11 -O2 -Wall -Wextra -Wno-unused-function -Isrc -I/app/include
+        src/main.c -o ironwave -L/app/lib -lraylib -lGL -lm -lpthread -ldl -lrt -lX11
+      - install -Dm755 ironwave /app/bin/ironwave
+      - mkdir -p /app/assets
+      - cp -r assets/. /app/assets/
+      # Also install under /app/share/ironwave/assets: ResolveAssetPath()
+      # searches /app/share/ironwave/ (and, with the corrected exe-relative
+      # lookup, /app/bin/../assets).
+      - install -d /app/share/ironwave
+      - cp -r assets /app/share/ironwave/assets
+      - install -Dm644 io.github.ironwave.IRONWAVE.desktop
+        /app/share/applications/io.github.ironwave.IRONWAVE.desktop
+      - install -Dm644 io.github.ironwave.IRONWAVE.metainfo.xml
+        /app/share/metainfo/io.github.ironwave.IRONWAVE.metainfo.xml
+      - install -Dm644 LICENSE /app/share/licenses/ironwave/LICENSE
+      - install -Dm644 assets/icon.png
+        /app/share/icons/hicolor/256x256/apps/io.github.ironwave.IRONWAVE.png
+      - install -Dm644 assets/icon.png
+        /app/share/icons/hicolor/128x128/apps/io.github.ironwave.IRONWAVE.png
+      - install -Dm644 assets/icon.png
+        /app/share/icons/hicolor/64x64/apps/io.github.ironwave.IRONWAVE.png
+      - install -Dm644 assets/icon.png
+        /app/share/icons/hicolor/48x48/apps/io.github.ironwave.IRONWAVE.png
+    sources:
+      - type: dir
+        path: ../../src
+        dest: src
+      - type: dir
+        path: ../../assets
+        dest: assets
+      - type: file
+        path: ../../LICENSE
+      - type: file
+        path: io.github.ironwave.IRONWAVE.desktop
+      - type: file
+        path: io.github.ironwave.IRONWAVE.metainfo.xml

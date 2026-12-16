@@ -1,0 +1,28 @@
+# Build outputs (produced by Makefile / packaging scripts / CI)
+build/
+dist/
+web/build/
+tests/out/
+screenshots/
+
+# Packaging scratch state & large cached upstream tarball (scripts re-download it)
+packaging/flatpak/.builddir/
+packaging/flatpak/.flatpak-builder/
+packaging/flatpak/.repo/
+packaging/windows/.build/
+packaging/arch/.build/
+packaging/arch/*.pkg.tar.zst
+packaging/arch/*.tar.gz
+packaging/arch/src/
+packaging/arch/pkg/
+packaging/arch/ironwave-*/
+packaging/vendor/
+
+# Runtime / editor noise
+ironwave.sav
+tools/__pycache__/
+__pycache__/
+*.pyc
+*.o
+*.part
+*.log

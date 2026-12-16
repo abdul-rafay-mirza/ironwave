@@ -1,0 +1,18 @@
+# IRONWAVE sprite manifest
+# file | dimensions | frames
+
+boss.png | 96x48 | 2
+brute.png | 48x24 | 2
+grunt.png | 32x16 | 2
+pickup_cannon.png | 16x16 | 1
+pickup_health.png | 16x16 | 1
+pickup_railgun.png | 16x16 | 1
+pickup_shotgun.png | 16x16 | 1
+pickup_smg.png | 16x16 | 1
+pillar.png | 32x32 | 1
+player.png | 32x16 | 2
+runner.png | 32x16 | 2
+spitter.png | 32x16 | 2
+splitter.png | 32x16 | 2
+tiles.png | 64x16 | 4
+wall.png | 16x16 | 1

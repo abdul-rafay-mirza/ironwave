@@ -1,0 +1,21 @@
+# Normalize line endings for text files, keep binaries untouched.
+* text=auto eol=lf
+*.sh text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.desktop text eol=lf
+
+# Binary assets
+*.png binary
+*.wav binary
+*.ico binary
+*.exe binary
+*.zip binary
+*.flatpak binary
+*.tar.gz binary
+
+# Files that only matter in the repository, not in `git archive` exports
+.github export-ignore
+site export-ignore
+.gitattributes export-ignore
+.gitignore export-ignore

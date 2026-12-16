@@ -1,0 +1,95 @@
+name: CI
+
+# Quick build check on every push / pull request. This does NOT publish
+# anything; it only proves the game compiles on Linux (native) and Windows
+# (cross-compiled), so a broken commit is caught before a release tag.
+#
+# You can delete this file without affecting releases or GitHub Pages.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  RAYLIB_VERSION: '6.2'
+
+jobs:
+  linux:
+    name: Linux build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake pkg-config curl ca-certificates \
+            libasound2-dev libx11-dev libxrandr-dev libxinerama-dev \
+            libxcursor-dev libxi-dev libgl1-mesa-dev
+
+      - name: Build and install raylib ${{ env.RAYLIB_VERSION }}
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 5 --retry-delay 5 -o raylib-src.tar.gz \
+            "https://github.com/raysan5/raylib/archive/refs/tags/${RAYLIB_VERSION}.tar.gz"
+          tar xzf raylib-src.tar.gz
+          cmake -S "raylib-${RAYLIB_VERSION}" -B raylib-build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DBUILD_EXAMPLES=OFF \
+            -DBUILD_SHARED_LIBS=OFF \
+            -DCMAKE_INSTALL_PREFIX=/usr/local
+          cmake --build raylib-build --parallel
+          sudo cmake --install raylib-build
+          sudo ldconfig
+          # Static raylib needs the X11/GL system libs added to raylib.pc (the
+          # generated file leaves Libs.private empty). See release.yml.
+          sudo sed -i 's|^Libs: \(.*\)$|Libs: \1 -lGL -lm -lpthread -ldl -lrt -lX11|' \
+            /usr/local/lib/pkgconfig/raylib.pc
+
+      - name: Build IRONWAVE
+        run: |
+          set -euo pipefail
+          make
+          test -x build/ironwave
+          file build/ironwave
+
+  windows-cross:
+    name: Windows cross-compile check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Install MinGW-w64 toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            gcc-mingw-w64-x86-64 binutils-mingw-w64-x86-64 unzip curl ca-certificates
+
+      - name: Fetch raylib ${{ env.RAYLIB_VERSION }} for Windows
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 5 --retry-delay 5 -o raylib-win64.zip \
+            "https://github.com/raysan5/raylib/releases/download/${RAYLIB_VERSION}/raylib-${RAYLIB_VERSION}_win64_mingw-w64.zip"
+          unzip -q raylib-win64.zip -d raylib-win64
+
+      - name: Cross-compile IRONWAVE.exe
+        run: |
+          set -euo pipefail
+          RAYLIB_DIR="$(echo raylib-win64/raylib-*_win64_mingw-w64)"
+          x86_64-w64-mingw32-gcc -std=c11 -O2 -Wall -Wextra -Wno-unused-function \
+            -mwindows -I"$RAYLIB_DIR/include" src/main.c \
+            -o IRONWAVE.exe \
+            -L"$RAYLIB_DIR/lib" -lraylib -lopengl32 -lgdi32 -lwinmm -static -lm
+          file IRONWAVE.exe
