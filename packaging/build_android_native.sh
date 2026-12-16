@@ -227,7 +227,7 @@ for abi in "${ABIS[@]}"; do
 
     log "Compiling src/main.c ($abi)"
     "$CC" -std=c11 -O2 -Wall -Wextra -Wno-unused-function \
-        -DPLATFORM_ANDROID -D__ANDROID__ -D__ANDROID_API__="$ANDROID_API" \
+        -DPLATFORM_ANDROID \
         -I"$RAYLIB_DIR/src" -I"$ROOT/src" -I"$GLUE_DIR" \
         -ffunction-sections -funwind-tables -fstack-protector-strong -fPIC \
         -c "$ROOT/src/main.c" -o "$BUILD_DIR/main-${abi}.o"
@@ -250,15 +250,18 @@ for abi in "${ABIS[@]}"; do
     READELF="$TOOLCHAIN/bin/llvm-readelf"
     NM="$TOOLCHAIN/bin/llvm-nm"
     if [ -x "$READELF" ]; then
-        if "$READELF" -d "$SO" | grep -q 'TEXTREL'; then
+        "$READELF" -d "$SO" > "$BUILD_DIR/readelf-dyn-${abi}.txt"
+        if grep -q 'TEXTREL' "$BUILD_DIR/readelf-dyn-${abi}.txt"; then
             die "libironwave.so ($abi) has TEXTREL relocations"
         fi
         "$READELF" -h "$SO" | grep -E 'Machine|Class' || true
-        "$READELF" -d "$SO" | grep -E 'NEEDED|SONAME' || true
+        grep -E 'NEEDED|SONAME' "$BUILD_DIR/readelf-dyn-${abi}.txt" || true
     fi
     if [ -x "$NM" ]; then
-        "$NM" -D "$SO" | grep -q 'ANativeActivity_onCreate' || die "ANativeActivity_onCreate missing from $abi .so"
-        "$NM" "$SO" | grep -q '__wrap_fopen' || die "__wrap_fopen missing from $abi .so"
+        "$NM" -D "$SO" > "$BUILD_DIR/nm-dyn-${abi}.txt"
+        grep -q 'ANativeActivity_onCreate' "$BUILD_DIR/nm-dyn-${abi}.txt" || die "ANativeActivity_onCreate missing from $abi .so"
+        "$NM" "$SO" > "$BUILD_DIR/nm-all-${abi}.txt"
+        grep -q '__wrap_fopen' "$BUILD_DIR/nm-all-${abi}.txt" || die "__wrap_fopen missing from $abi .so"
     fi
     log "Built $SO ($(stat -c %s "$SO") bytes)"
 done
