@@ -3,7 +3,7 @@ build/
 dist/
 web/build/
 tests/out/
-screenshots/
+/screenshots/
 
 # Packaging scratch state & large cached upstream tarball (scripts re-download it)
 packaging/flatpak/.builddir/
