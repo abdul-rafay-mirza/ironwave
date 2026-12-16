@@ -38,7 +38,15 @@ cd /home/rafay/Projects/ironwave
 
 `run.sh` changes into the game directory before launching, so audio and sprites are always
 found. You can also run `./build/ironwave` from the project root, or from anywhere (the game
-resolves its assets relative to the executable as a fallback).
+resolves its assets relative to the executable and standard install directories as fallbacks).
+
+**Play in the browser:** <https://abdul-rafay-mirza.github.io/ironwave/play/>. To build the
+WebAssembly version locally (requires Emscripten `emcc`; the raylib web library is vendored):
+
+```bash
+./web/build.sh
+python3 -m http.server 8080 -d web/build   # open http://localhost:8080/
+```
 
 **Requirements to rebuild:** a C11 compiler, `make`, `pkg-config`, and raylib 6.x
 (`libraylib` / `raylib.pc`). On this machine raylib is already installed system-wide.
@@ -75,9 +83,14 @@ and diagnostics.
 | Screenshot (in-game) | **F12** (saved to `screenshots/`) |
 | Debug overlay (optional) | **F3** |
 
-Menus work with the keyboard as well: **Enter** starts a run / confirms, **Esc** goes back.
-The title screen has clickable **Start Run**, **How to Play**, and **Quit** buttons, and the
-pause and game-over screens have clickable buttons too.
+Menus work with the keyboard as well: **Enter** confirms, **Esc** goes back, **W/S** or the
+arrow keys move the selection. The title screen has clickable **Start Run**, **How to Play**,
+and **Quit** buttons, and the pause and game-over screens have clickable buttons too.
+
+**Phone / tablet (browser build):** touch controls appear while playing — drag the left
+joystick to move, the game auto-aims and auto-fires at the nearest enemy in range, and the
+**DASH / GUN / SWAP / II** buttons trigger dash, crate pickup, weapon swap, and pause. Tap
+menu buttons and upgrade cards as usual. Landscape orientation is recommended.
 
 ---
 
@@ -185,7 +198,13 @@ ironwave/
 ├── assets/
 │   ├── audio/                # 23 SFX + 3 looping music WAVs + manifest.txt
 │   └── sprites/              # 15 PNGs + manifest.txt
+├── web/                      # WebAssembly shell, touch controls, vendored raylib web lib, build.sh
+├── site/                     # GitHub Pages landing page (downloads + "Play in browser")
+├── packaging/                # Flatpak manifest, Windows cross-build, Arch PKGBUILD + scripts
+├── AGENTS.md                 # Guide for AI agents / contributors (conventions, QA, backlog)
 ├── docs/
+│   ├── PUBLISHING.md         # GitHub publishing guide (repo, releases, Pages, Actions)
+│   ├── PLAYTEST_REPORT.md    # QA/balance review with prioritized findings
 │   ├── AUDIO_NOTES.md        # audio troubleshooting + loudness notes
 │   ├── AUDIO_CONTRACT.md     # sound design brief
 │   ├── SPRITE_CONTRACT.md    # sprite design brief

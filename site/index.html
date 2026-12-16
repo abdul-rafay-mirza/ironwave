@@ -58,6 +58,7 @@
             <li class="hot">MIT License</li>
             <li>Windows x86_64</li>
             <li class="cool">Linux Flatpak</li>
+            <li>Arch package</li>
             <li>C11 · raylib 6</li>
           </ul>
 
@@ -93,6 +94,8 @@
             </a>
 
             <div class="alt-links">
+              <a id="link-arch" data-repolink="/releases/latest"
+                 href="https://github.com/abdul-rafay-mirza/ironwave/releases/latest">Arch Linux package (.pkg.tar.zst)</a>
               <a id="link-linux-tar" data-repolink="/releases/latest"
                  href="https://github.com/abdul-rafay-mirza/ironwave/releases/latest">Linux tarball (advanced)</a>
               <a id="link-checksums" data-repolink="/releases/latest"
@@ -241,8 +244,9 @@
           <p class="kicker">// Pick your platform</p>
           <h2 class="section-title" id="run-title">How to install and play</h2>
           <p class="lead">
-            The two buttons at the top always point at the newest release. Here is exactly what
-            to do with the file once it lands in your Downloads folder.
+            The download buttons always point at the newest release. Here is exactly what to do
+            with each file once it lands in your Downloads folder — Windows zip, Flatpak, or
+            the Arch Linux package.
           </p>
         </div>
 
@@ -307,6 +311,35 @@
               <code>flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo</code>
               — then run the install command again. In KDE Discover you can also open the
               downloaded <code>.flatpak</code> file directly.
+            </p>
+          </article>
+
+          <!-- Arch Linux package -->
+          <article class="run-card arch" id="arch">
+            <h3>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 2 20h4.2l1.4-3h8.8l1.4 3H22L12 2Zm0 6.2 3 6.3H9l3-6.3Z"/></svg>
+              Arch Linux (pacman)
+            </h3>
+            <p class="run-sub">Arch / CachyOS / Manjaro · <span data-asset="arch">ironwave-1.0.0-1-x86_64.pkg.tar.zst</span></p>
+            <ol>
+              <li>Download the <code>.pkg.tar.zst</code> package with the
+                <a id="link-arch-2" data-repolink="/releases/latest" href="https://github.com/abdul-rafay-mirza/ironwave/releases/latest">Arch package link</a>
+                above, open a terminal in your Downloads folder and install it:
+                <div class="codeblock">
+                  <pre><code id="cmd-arch-install">sudo pacman -U ./<span data-asset="arch">ironwave-1.0.0-1-x86_64.pkg.tar.zst</span></code></pre>
+                  <button class="copy-btn" type="button" data-copy-target="cmd-arch-install" aria-label="Copy command">Copy</button>
+                </div>
+              </li>
+              <li>Launch <strong>IRONWAVE</strong> from your application launcher or run
+                <code>ironwave</code> in a terminal. Assets are installed to
+                <code>/usr/share/ironwave</code>; saves live in
+                <code>~/.local/share/ironwave/</code>.</li>
+              <li>Raylib is statically linked into the package, so no extra raylib
+                package is needed.</li>
+            </ol>
+            <p class="small">
+              Uninstall with <code>sudo pacman -R ironwave</code>. Prefer an isolated,
+              distro-independent install? Use the Flatpak above.
             </p>
           </article>
 
@@ -469,6 +502,7 @@
       byId("btn-flatpak").setAttribute("href", latest);
       byId("meta-windows").textContent = "Open the latest release page";
       byId("meta-flatpak").textContent = "Open the latest release page";
+      each(document.querySelectorAll("#link-arch, #link-arch-2"), function (el) { el.setAttribute("href", latest); });
       byId("release-version").textContent = "Latest release";
       byId("release-meta").textContent = "Live lookup unavailable";
       var note = byId("release-note");
@@ -490,6 +524,7 @@
 
       var win = find(/windows.*\.zip$/i);
       var flatpak = find(/\.flatpak$/i);
+      var arch = find(/\.pkg\.tar\.zst$/i);
       var linuxTar = find(/linux.*\.tar\.gz$/i);
       var sums = find(/^sha256sums\.txt$/i) || find(/sha256/i);
 
@@ -510,6 +545,9 @@
       wireButton("btn-windows", "meta-windows", win, "Not in this release — open release page");
       wireButton("btn-flatpak", "meta-flatpak", flatpak, "Not in this release — open release page");
 
+      each(document.querySelectorAll("#link-arch, #link-arch-2"), function (el) {
+        el.setAttribute("href", arch ? arch.browser_download_url : latest);
+      });
       byId("link-linux-tar").setAttribute("href", linuxTar ? linuxTar.browser_download_url : latest);
       var tar2 = byId("link-linux-tar-2");
       if (tar2) tar2.setAttribute("href", linuxTar ? linuxTar.browser_download_url : latest);
@@ -517,6 +555,7 @@
 
       setAssetNames(win, "windows");
       setAssetNames(flatpak, "flatpak");
+      setAssetNames(arch, "arch");
       setAssetNames(linuxTar, "lintar");
 
       var dateStr = "";
@@ -532,7 +571,7 @@
 
       var note = byId("release-note");
       note.classList.remove("warn");
-      var found = [win, flatpak, linuxTar].filter(Boolean).length;
+      var found = [win, flatpak, arch, linuxTar].filter(Boolean).length;
       note.textContent = "Latest release: " + tag + (dateStr ? " (" + dateStr + ")" : "") +
         (found ? " · download buttons point directly at the release files." :
                  " · see the release page for available files.");

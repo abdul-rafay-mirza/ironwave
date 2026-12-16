@@ -6,11 +6,13 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 OUT="$ROOT/tests/out"
 mkdir -p "$OUT"
+SAVE_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/ironwave"
+SAVE_PATH="$SAVE_DIR/ironwave.sav"
 SAVEBACKUP=""
-if [ -f ironwave.sav ]; then SAVEBACKUP="$(mktemp)"; cp ironwave.sav "$SAVEBACKUP"; fi
+if [ -f "$SAVE_PATH" ]; then SAVEBACKUP="$(mktemp)"; cp "$SAVE_PATH" "$SAVEBACKUP"; fi
 cleanup() {
     if [ -n "${PID:-}" ] && kill -0 "$PID" 2>/dev/null; then kill "$PID" 2>/dev/null; fi
-    if [ -n "$SAVEBACKUP" ]; then mv "$SAVEBACKUP" ironwave.sav; else rm -f ironwave.sav; fi
+    if [ -n "$SAVEBACKUP" ]; then mkdir -p "$SAVE_DIR"; mv "$SAVEBACKUP" "$SAVE_PATH"; else rm -f "$SAVE_PATH"; fi
 }
 trap cleanup EXIT
 
@@ -37,7 +39,7 @@ geom() {
 }
 
 echo "== title / how-to-play / quit (keyboard navigation) =="
-rm -f ironwave.sav
+rm -f "$SAVE_PATH"
 launch
 shot 01_title
 key s; shot 02_title_howto_selected

@@ -765,6 +765,10 @@ kbd {
   border-top-color: var(--cyan);
 }
 
+.run-card.arch {
+  border-top-color: #7fd4ff;
+}
+
 .run-card.violet {
   border-top-color: var(--line-bright);
 }
