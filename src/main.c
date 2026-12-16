@@ -4543,14 +4543,23 @@ static void DrawHud(void) {
     /* ---- minimap ---- */
     DrawMinimap();
 
-    /* ---- first-run hint strip: bottom centre between weapons panel and minimap ---- */
+    /* ---- first-run hint strip ---- */
     if (hintTimer > 0.0f && gameState == ST_PLAYING && !bot.enabled) {
         float a = Clampf(hintTimer, 0.0f, 1.0f);
-        float hintCx = (224.0f + ((float)viewW - 92.0f)) * 0.5f;
+#if defined(PLATFORM_ANDROID)
+        /* Android: centred just below the wave panel so touch controls, HUD
+         * panels and the system gesture area never cover the hint. */
+        float hintCx = (float)viewW * 0.5f;
         int hintW = (viewW >= 760) ? 360 : 320;
-        DrawPanelBox((int)(hintCx - (float)hintW * 0.5f), 338, hintW, 15, FadeC(C_PANEL, a * 0.92f), FadeC(C_BORDER, a), FadeC(C_AMBER, a));
-        if (webTouchActive) DrawTextPxCentered("JOYSTICK MOVE  //  AUTO-AIM FIRE  //  DASH  //  GUN  //  SWAP", hintCx, 342.0f, 1, FadeC(C_CREAM, a * 0.92f));
-        else DrawTextPxCentered("WASD MOVE  LMB FIRE  SPACE DASH  E TAKE GUN  Q SWAP", hintCx, 342.0f, 1, FadeC(C_CREAM, a * 0.92f));
+        int hintY = 56;
+#else
+        float hintCx = 384.0f;
+        int hintW = 320;
+        int hintY = 338;
+#endif
+        DrawPanelBox((int)(hintCx - (float)hintW * 0.5f), hintY, hintW, 15, FadeC(C_PANEL, a * 0.92f), FadeC(C_BORDER, a), FadeC(C_AMBER, a));
+        if (webTouchActive) DrawTextPxCentered("JOYSTICK MOVE  //  AUTO-AIM FIRE  //  DASH  //  GUN  //  SWAP", hintCx, (float)hintY + 4.0f, 1, FadeC(C_CREAM, a * 0.92f));
+        else DrawTextPxCentered("WASD MOVE  LMB FIRE  SPACE DASH  E TAKE GUN  Q SWAP", hintCx, (float)hintY + 4.0f, 1, FadeC(C_CREAM, a * 0.92f));
     }
 
     /* ---- debug overlay (F3) ---- */

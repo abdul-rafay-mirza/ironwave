@@ -82,8 +82,9 @@ All guarded by `#if defined(PLATFORM_ANDROID)`; desktop and web builds unchanged
     drawn rects + 3% padding and fire one-frame DASH/GUN/SWAP/PAUSE pulses into
     the existing auto-aim touch mode. Touches elsewhere during gameplay are
     ignored. Menus/overlays use a synthetic mouse mapped through the viewport.
-- **Hint strip**: bottom-centre between the weapons panel and minimap, width
-  320 (360 when `viewW >= 760`), clear of all overlay controls.
+- **Hint strip**: on Android centred just below the wave panel (y=56, width
+  360 when `viewW >= 760`, else 320), clear of all overlay controls, HUD panels
+  and the system gesture area; desktop/web keep the original bottom-centre strip.
 - `ResolveAssetPath()` returns project-relative asset paths directly (assets are
   read through raylib's `--wrap=fopen` / `AAssetManager` hook).
 - `InitSavePath()` uses `GetAndroidApp()->activity->internalDataPath/ironwave.sav`.
