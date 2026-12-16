@@ -9,6 +9,7 @@ command -v emcc >/dev/null || { echo "ERROR: emcc (Emscripten) not found on PATH
 mkdir -p web/build
 cp -f assets/logo.png web/build/logo.png
 cp -f assets/icon.png web/build/icon.png
+cp -f web/touch.css web/build/touch.css
 echo "==> emcc building web/build/index.html"
 emcc -std=c11 -O2 -Wall -Wno-unused-function \
   -DPLATFORM_WEB -sUSE_GLFW=3 \

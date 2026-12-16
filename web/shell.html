@@ -187,6 +187,7 @@
       body.touch-mode #stage { margin-top: 34px; }
     }
   </style>
+  <link rel="stylesheet" href="touch.css">
 </head>
 <body>
 <div id="app">
@@ -440,18 +441,42 @@
     var mobileUA = /Android|iPhone|iPad|iPod|Mobile|Tablet|Silk|Kindle|PlayBook|BlackBerry|Opera Mini|IEMobile/i.test(ua) ||
       (/Macintosh/i.test(ua) && (navigator.maxTouchPoints || 0) > 1);
     var touchCapable = (coarsePointer && noHover) || mobileUA;
+    var canvas = document.getElementById('canvas');
+    var iwTouch = window.__iwTouch = window.__iwTouch || { active: false, moveX: 0, moveY: 0, dash: 0, pickup: 0, swap: 0, pause: 0 };
+
     function enableTouchMode() {
       if (touchDisabledByQuery) return;
       if (!document.body.classList.contains('touch-mode')) document.body.classList.add('touch-mode');
     }
-    if (!touchDisabledByQuery && (touchCapable || params.get('touch') === '1')) enableTouchMode();
-    window.addEventListener('touchstart', function () { enableTouchMode(); }, { passive: true, capture: true });
+    // Real touch/pen input (re)enters touch mode: auto-aim + on-screen controls.
+    function enterTouchInput() {
+      if (touchDisabledByQuery) return;
+      enableTouchMode();
+      document.body.classList.remove('mouse-mode');
+      iwTouch.active = true;
+    }
+    // Any trusted mouse activity switches a hybrid/touch device back to manual
+    // mouse aim + hold-LMB firing. Synthetic (untrusted) shell events are ignored.
+    function enterMouseMode(e) {
+      if (!e || e.isTrusted !== true) return;
+      iwTouch.active = false;
+      iwTouch.moveX = 0; iwTouch.moveY = 0;
+      iwTouch.dash = 0; iwTouch.pickup = 0; iwTouch.swap = 0; iwTouch.pause = 0;
+      resetStick();
+      stickId = null;
+      mouseStick = false;
+      if (document.body.classList.contains('touch-mode')) document.body.classList.add('mouse-mode');
+    }
+    window.addEventListener('touchstart', function () { enterTouchInput(); }, { passive: true, capture: true });
     window.addEventListener('pointerdown', function (e) {
-      if (e.pointerType === 'touch' || e.pointerType === 'pen') enableTouchMode();
+      if (e.pointerType === 'touch' || e.pointerType === 'pen') enterTouchInput();
     }, { passive: true, capture: true });
-
-    var canvas = document.getElementById('canvas');
-    var iwTouch = window.__iwTouch = window.__iwTouch || { active: false, moveX: 0, moveY: 0, dash: 0, pickup: 0, swap: 0, pause: 0 };
+    window.addEventListener('mousemove', enterMouseMode);
+    window.addEventListener('mousedown', enterMouseMode);
+    if (!touchDisabledByQuery && (touchCapable || params.get('touch') === '1')) {
+      enableTouchMode();
+      iwTouch.active = true;
+    }
 
     // ---- left virtual joystick ----
     var zone = document.getElementById('stick-zone');

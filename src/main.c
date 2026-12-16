@@ -528,10 +528,11 @@ static bool InArena(Vector2 pos) {
     return pos.x >= WALL_T && pos.x <= WORLD_W - WALL_T && pos.y >= WALL_T && pos.y <= WORLD_H - WALL_T;
 }
 
-/* True once the player has used the on-screen mobile controls (web build only). */
+/* Live touch-control state from the HTML shell (web build only). Not sticky:
+ * touching enables it, any trusted mouse activity on a hybrid device disables it. */
 static bool WebTouchMode(void) {
 #if defined(PLATFORM_WEB)
-    if (!webTouchActive && WebTouchGet(0) > 0.5f) webTouchActive = true;
+    webTouchActive = WebTouchGet(0) > 0.5f;
 #endif
     return webTouchActive;
 }

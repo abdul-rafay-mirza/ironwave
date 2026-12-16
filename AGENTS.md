@@ -36,7 +36,7 @@ tools/gen_sprites.py    Deterministic sprite generator (Pillow)
 tools/gen_logo.py       Deterministic logo/emblem generator (Pillow)
 tools/gen_icon.py       Window/desktop icon generator (Pillow)
 tools/verify_sprites.py Sprite dimension/mode checker
-web/                    WebAssembly shell (shell.html), raylib web vendor lib, build.sh
+web/                    WebAssembly shell (shell.html, touch.css), raylib web vendor lib, build.sh
 site/                   GitHub Pages landing page (download buttons + how to play)
 packaging/              Flatpak manifest, Windows cross-build, Arch PKGBUILD + scripts
 tests/                  Automated QA scripts (bot soak, keyboard/fullscreen UI driver)
@@ -109,11 +109,25 @@ make verify-audio verify-sprites
   (`virtualMouse`) and from there into world coordinates (`cameraTopLeft + virtualMouse`).
   `windowMouseRaw` checks whether the mouse is inside the rendered canvas. Bot input is
   enabled with env flags (see below) and must keep working for QA.
-- **Web touch bridge**: under `PLATFORM_WEB`, `WebTouchGet`/`WebTouchConsume` read
-  `window.__iwTouch` populated by `web/shell.html` (joystick move vector, dash/pickup/swap/
-  pause pulses). Once touch is used, `WebTouchMode()` enables auto-aim/auto-fire at the
-  nearest enemy. Do not break non-web compilation: guard Emscripten-specific code with
-  `#if defined(PLATFORM_WEB)` and provide native stubs.
+- **Web input modes / touch bridge**: under `PLATFORM_WEB`, `WebTouchGet`/`WebTouchConsume`
+  read `window.__iwTouch` populated by `web/shell.html` (joystick move vector, dash/pickup/
+  swap/pause pulses). `WebTouchMode()` reads `iwTouch.active` live every frame — it is NOT
+  sticky. Auto-aim/auto-fire at the nearest enemy is active only while `iwTouch.active` is
+  true (real touch play on phones/tablets, or `?touch=1` QA override); desktop/laptop
+  browsers use normal mouse aim + hold-left-click firing with a visible crosshair.
+  - Body classes: `touch-mode` (touch capable or forced), `in-game` (set by C via
+    `WebSetUiMode` only in `ST_PLAYING`), and `mouse-mode` (set by JS when trusted mouse
+    input arrives on a touch-capable device). Any trusted `mousemove`/`mousedown` sets
+    `iwTouch.active=false`, zeros joystick/pulses and adds `mouse-mode`; any real
+    `touchstart`/pen input removes `mouse-mode` and reactivates touch mode. Shell-generated
+    synthetic click events are untrusted (`isTrusted=false`) and must never trigger mouse
+    mode. CSS hides `#touch` under `body.mouse-mode` and when `in-game` is absent.
+  - Touch layout lives in `web/touch.css` (loaded after the inline shell CSS, copied by
+    `web/build.sh`): in-game landscape puts the joystick and action buttons in dedicated
+    left/right rails OUTSIDE the 16:9 canvas; portrait uses a bottom dock; the canvas, HUD,
+    weapons panel and minimap must never be covered by touch controls.
+  - Do not break non-web compilation: guard Emscripten-specific code with
+    `#if defined(PLATFORM_WEB)` and provide native stubs.
 - **Assets**: never hardcode relative `fopen`/`FileExists` paths. Always use
   `ResolveAssetPath()` (searches CWD, exe dir/parents, `<exeDir>/../share/ironwave/`,
   `/usr/share/ironwave/`, `/usr/local/share/ironwave/`, `/app/share/ironwave/`, and the
