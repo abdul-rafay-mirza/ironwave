@@ -139,9 +139,10 @@ jobs:
           "$BT/apksigner" verify --verbose --print-certs "$APK"
           "$BT/zipalign" -c -v 4 "$APK" >/dev/null
           echo "zipalign: OK"
-          "$BT/aapt2" dump badging "$APK" | tee /tmp/badging.txt | head -n 20
+          "$BT/aapt2" dump badging "$APK" > /tmp/badging.txt
+          head -n 24 /tmp/badging.txt
           grep -q "package: name='io.github.ironwave.native' versionCode='1' versionName='1.0.0'" /tmp/badging.txt
-          grep -q "sdkVersion:'24'" /tmp/badging.txt
+          grep -q "minSdkVersion:'24'" /tmp/badging.txt
           grep -q "targetSdkVersion:'35'" /tmp/badging.txt
           grep -q "application-label:'IRONWAVE'" /tmp/badging.txt
           if grep -q "uses-permission" /tmp/badging.txt; then
@@ -150,7 +151,8 @@ jobs:
           grep -q "native-code:.*arm64-v8a" /tmp/badging.txt
           grep -q "native-code:.*x86_64" /tmp/badging.txt
           echo "--- APK contents (native libs + assets) ---"
-          unzip -l "$APK" | tee /tmp/apk-list.txt
+          unzip -l "$APK" > /tmp/apk-list.txt
+          cat /tmp/apk-list.txt
           for f in \
             lib/arm64-v8a/libironwave.so \
             lib/x86_64/libironwave.so \
