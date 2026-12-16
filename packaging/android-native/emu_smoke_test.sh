@@ -34,8 +34,21 @@ cat "$OUT/install.log"
 adb shell settings put global window_animation_scale 0 >/dev/null 2>&1 || true
 adb shell settings put global transition_animation_scale 0 >/dev/null 2>&1 || true
 adb shell settings put global animator_duration_scale 0 >/dev/null 2>&1 || true
+# Force the emulator display into landscape and let system rotation settle
+# before launching. Otherwise a race between boot-time rotation and the
+# fixed-landscape NativeActivity can leave Android in its size-compat
+# letterbox window ("Tap to restart this app for a better view").
+adb shell settings put system accelerometer_rotation 0 >/dev/null 2>&1 || true
+adb shell settings put system user_rotation 1 >/dev/null 2>&1 || true
+sleep 3
 adb shell input keyevent 82 >/dev/null 2>&1 || true
 adb shell wm dismiss-keyguard >/dev/null 2>&1 || true
+for _ in $(seq 1 20); do
+  ORI="$(adb shell dumpsys input 2>/dev/null | tr -d '\r' | awk -F': ' '/SurfaceOrientation/ {print $2; exit}')"
+  case "$ORI" in 1|3) echo "display landscape (SurfaceOrientation=$ORI)"; break ;; esac
+  sleep 1
+done
+sleep 2
 adb logcat -c || true
 
 echo "==> Launching $ACTIVITY"
