@@ -125,8 +125,8 @@ jobs:
           "$BT/aapt2" dump badging dist/IRONWAVE-android.apk | head -n 12
           echo "--- bundled web assets in APK ---"
           unzip -l dist/IRONWAVE-android.apk | grep -E 'assets/web/(index\.(html|wasm|data)|touch\.css|icon\.png|logo\.png)' || true
-          unzip -l dist/IRONWAVE-android.apk | grep -q 'assets/web/index\\.data'
-          unzip -l dist/IRONWAVE-android.apk | grep -q 'assets/web/index\\.wasm'
+          unzip -l dist/IRONWAVE-android.apk | grep -qF 'assets/web/index.data'
+          unzip -l dist/IRONWAVE-android.apk | grep -qF 'assets/web/index.wasm'
           sha256sum dist/IRONWAVE-android.apk | tee dist/IRONWAVE-android.apk.sha256
           ls -la dist/IRONWAVE-android.apk*
 
