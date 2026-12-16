@@ -1,0 +1,3 @@
+# Native Android build scratch state and local sideload keystore
+.build/
+keystore/

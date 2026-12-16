@@ -42,6 +42,13 @@ static inline float WebTouchGet(int idx) { (void)idx; return 0.0f; }
 static inline int WebTouchConsume(int idx) { (void)idx; return 0; }
 #endif
 
+#if defined(PLATFORM_ANDROID)
+/* Native Android activity glue (used for the writable internal save directory) and
+ * raylib's accessor for the current android_app instance (defined in rcore_android.c). */
+#include <android_native_app_glue.h>
+extern struct android_app *GetAndroidApp(void);
+#endif
+
 /* ------------------------------------------------------------------------- */
 /*  Configuration                                                             */
 /* ------------------------------------------------------------------------- */
@@ -528,17 +535,301 @@ static bool InArena(Vector2 pos) {
     return pos.x >= WALL_T && pos.x <= WORLD_W - WALL_T && pos.y >= WALL_T && pos.y <= WORLD_H - WALL_T;
 }
 
-/* Live touch-control state from the HTML shell (web build only). Not sticky:
- * touching enables it, any trusted mouse activity on a hybrid device disables it. */
+/* ------------------------------------------------------------------------- */
+/*  Native Android touch controls                                             */
+/* ------------------------------------------------------------------------- */
+#if defined(PLATFORM_ANDROID)
+#define ANDROID_MAX_TOUCHES 16
+
+typedef struct {
+    float sw, sh, rail;
+    Rectangle leftRail, rightRail;
+    Vector2 joyCenter;
+    float joyRadius;
+    Rectangle btnRect[4]; /* 0 SWAP, 1 GUN, 2 DASH, 3 PAUSE */
+} AndroidControls;
+
+static AndroidControls androidCtl;
+static int androidPrevIds[ANDROID_MAX_TOUCHES];
+static int androidPrevCount = 0;
+static bool androidMouseDown = false;
+static bool androidMousePressed = false;
+static bool androidMouseReleased = false;
+static Vector2 androidMousePos = { 640.0f, 360.0f };
+static int androidCanvasTouchId = -1;
+static int androidJoyId = -1;
+static int androidPressedBtnId = -1;
+static int androidPressedBtn = -1;
+static float androidMoveX = 0.0f, androidMoveY = 0.0f;
+static bool androidPulseDash = false;
+static bool androidPulsePickup = false;
+static bool androidPulseSwap = false;
+static bool androidPulsePause = false;
+
+static bool AndroidIdInList(int id, const int *list, int count) {
+    for (int i = 0; i < count; ++i) if (list[i] == id) return true;
+    return false;
+}
+
+/* Geometry shared by input hit-testing and the rail/control renderer. */
+static void AndroidComputeControls(int sw, int sh) {
+    float rail = fminf((float)sw * 0.145f, (float)sh * 0.25f);
+    if (rail < 48.0f) rail = fminf(48.0f, (float)sw * 0.25f);
+    if (rail > (float)sw * 0.30f) rail = (float)sw * 0.30f;
+    if (rail < 1.0f) rail = 1.0f;
+    androidCtl.sw = (float)sw;
+    androidCtl.sh = (float)sh;
+    androidCtl.rail = rail;
+    androidCtl.leftRail = (Rectangle){ 0.0f, 0.0f, rail, (float)sh };
+    androidCtl.rightRail = (Rectangle){ (float)sw - rail, 0.0f, rail, (float)sh };
+    androidCtl.joyCenter = V2(rail * 0.5f, (float)sh * 0.54f);
+    androidCtl.joyRadius = fmaxf(24.0f, fminf(rail * 0.36f, (float)sh * 0.17f));
+    float pad = rail * 0.09f;
+    float gap = rail * 0.055f;
+    float size = (rail - pad * 2.0f - gap) * 0.5f;
+    if (size < 1.0f) size = 1.0f;
+    float gridH = size * 2.0f + gap;
+    float gx = (float)sw - rail + pad;
+    float gy = ((float)sh - gridH) * 0.5f;
+    if (gy < 20.0f) gy = 20.0f;
+    androidCtl.btnRect[0] = (Rectangle){ gx, gy, size, size };
+    androidCtl.btnRect[1] = (Rectangle){ gx + size + gap, gy, size, size };
+    androidCtl.btnRect[2] = (Rectangle){ gx, gy + size + gap, size, size };
+    androidCtl.btnRect[3] = (Rectangle){ gx + size + gap, gy + size + gap, size, size };
+}
+
+static void AndroidResetJoystick(void) {
+    androidJoyId = -1;
+    androidMoveX = 0.0f;
+    androidMoveY = 0.0f;
+}
+
+static void AndroidUpdateJoystick(Vector2 p) {
+    float dx = (p.x - androidCtl.joyCenter.x) / androidCtl.joyRadius;
+    float dy = (p.y - androidCtl.joyCenter.y) / androidCtl.joyRadius;
+    float len = sqrtf(dx * dx + dy * dy);
+    if (len <= 0.16f) { androidMoveX = 0.0f; androidMoveY = 0.0f; return; }
+    if (len > 1.0f) { dx /= len; dy /= len; len = 1.0f; }
+    float mag = (len - 0.16f) / (1.0f - 0.16f);
+    if (mag < 0.0f) mag = 0.0f;
+    if (mag > 1.0f) mag = 1.0f;
+    float inv = 1.0f / sqrtf(dx * dx + dy * dy);
+    androidMoveX = dx * inv * mag;
+    androidMoveY = dy * inv * mag;
+}
+
+static int AndroidHitButton(Vector2 p) {
+    for (int i = 0; i < 4; ++i) {
+        if (PointInRect(p, androidCtl.btnRect[i])) return i;
+    }
+    return -1;
+}
+
+/* Poll raylib's multi-touch state once per frame and translate it into:
+ *  - a synthetic mouse for the 16:9 canvas (menus, upgrade cards, pause, game over)
+ *  - a left-rail virtual joystick and a right-rail 2x2 action pad while playing. */
+static void AndroidUpdateTouch(void) {
+    int tc = GetTouchPointCount();
+    if (tc < 0) tc = 0;
+    if (tc > ANDROID_MAX_TOUCHES) tc = ANDROID_MAX_TOUCHES;
+    int ids[ANDROID_MAX_TOUCHES];
+    Vector2 pos[ANDROID_MAX_TOUCHES];
+    for (int i = 0; i < tc; ++i) {
+        ids[i] = GetTouchPointId(i);
+        pos[i] = GetTouchPosition(i);
+    }
+
+    androidMousePressed = false;
+    androidMouseReleased = false;
+    androidPulseDash = false;
+    androidPulsePickup = false;
+    androidPulseSwap = false;
+    androidPulsePause = false;
+
+    bool playing = (gameState == ST_PLAYING);
+
+    /* release tracking for joystick / buttons / canvas pointer */
+    if (androidJoyId >= 0 && !AndroidIdInList(androidJoyId, ids, tc)) AndroidResetJoystick();
+    if (androidPressedBtnId >= 0 && !AndroidIdInList(androidPressedBtnId, ids, tc)) {
+        androidPressedBtnId = -1;
+        androidPressedBtn = -1;
+    }
+    bool canvasStillDown = (androidCanvasTouchId >= 0 && AndroidIdInList(androidCanvasTouchId, ids, tc));
+    if (androidCanvasTouchId >= 0 && !canvasStillDown) {
+        androidCanvasTouchId = -1;
+        androidMouseDown = false;
+        androidMouseReleased = true;
+    }
+    if (!playing) {
+        AndroidResetJoystick();
+        androidPressedBtnId = -1;
+        androidPressedBtn = -1;
+    }
+    androidMouseDown = canvasStillDown;
+
+    for (int i = 0; i < tc; ++i) {
+        int id = ids[i];
+        Vector2 p = pos[i];
+        bool isNew = !AndroidIdInList(id, androidPrevIds, androidPrevCount);
+
+        if (id == androidCanvasTouchId) {
+            androidMousePos = p;
+            androidMouseDown = true;
+            continue;
+        }
+        if (playing) {
+            if (id == androidJoyId) { AndroidUpdateJoystick(p); continue; }
+            if (id == androidPressedBtnId) continue;
+            if (!isNew) continue;
+            if (p.x < androidCtl.rail) {
+                androidJoyId = id;
+                AndroidUpdateJoystick(p);
+                continue;
+            }
+            if (p.x > androidCtl.sw - androidCtl.rail) {
+                int btn = AndroidHitButton(p);
+                if (btn >= 0) {
+                    androidPressedBtnId = id;
+                    androidPressedBtn = btn;
+                    if (btn == 0) androidPulseSwap = true;
+                    else if (btn == 1) androidPulsePickup = true;
+                    else if (btn == 2) androidPulseDash = true;
+                    else androidPulsePause = true;
+                    continue;
+                }
+            }
+        }
+        if (isNew && androidCanvasTouchId < 0) {
+            androidCanvasTouchId = id;
+            androidMousePos = p;
+            androidMouseDown = true;
+            androidMousePressed = true;
+        }
+    }
+
+    androidPrevCount = tc;
+    for (int i = 0; i < tc; ++i) androidPrevIds[i] = ids[i];
+}
+
+static void AndroidDrawCenteredText(const char *text, Vector2 center, float fontSize, float spacing, Color color) {
+    Vector2 size = MeasureTextEx(GetFontDefault(), text, fontSize, spacing);
+    DrawTextEx(GetFontDefault(), text, (Vector2){ center.x - size.x * 0.5f, center.y - size.y * 0.5f }, fontSize, spacing, color);
+}
+
+static void DrawAndroidTouchControls(void) {
+    /* Dark rails always frame the 16:9 canvas; controls only appear while playing. */
+    DrawRectangleRec(androidCtl.leftRail, RGBA(12, 10, 20, 255));
+    DrawRectangleRec(androidCtl.rightRail, RGBA(12, 10, 20, 255));
+    DrawRectangle((int)(androidCtl.rail - 1.0f), 0, 1, (int)androidCtl.sh, RGBA(92, 86, 120, 150));
+    DrawRectangle((int)(androidCtl.sw - androidCtl.rail), 0, 1, (int)androidCtl.sh, RGBA(92, 86, 120, 150));
+    if (gameState != ST_PLAYING) return;
+
+    float rail = androidCtl.rail;
+    float labelSize = fmaxf(12.0f, fminf(rail * 0.11f, 26.0f));
+    Color panel = RGBA(24, 21, 36, 235);
+    Color border = RGBA(92, 86, 120, 255);
+    Color amber = RGB(255, 188, 74);
+    Color cream = RGB(245, 238, 220);
+    Color ink = RGB(20, 18, 28);
+    Color cyan = RGB(78, 230, 211);
+
+    /* left rail: joystick */
+    float moveLabelY = fmaxf(labelSize * 1.2f, androidCtl.joyCenter.y - androidCtl.joyRadius - labelSize * 2.0f);
+    AndroidDrawCenteredText("MOVE", V2(rail * 0.5f, moveLabelY), labelSize, labelSize * 0.08f, amber);
+    DrawCircleV(androidCtl.joyCenter, androidCtl.joyRadius, panel);
+    DrawRing(androidCtl.joyCenter, androidCtl.joyRadius - fmaxf(2.0f, androidCtl.joyRadius * 0.035f), androidCtl.joyRadius, 0.0f, 360.0f, 56, border);
+    Vector2 nubPos = { androidCtl.joyCenter.x + androidMoveX * androidCtl.joyRadius * 0.55f,
+                       androidCtl.joyCenter.y + androidMoveY * androidCtl.joyRadius * 0.55f };
+    float nubR = androidCtl.joyRadius * 0.36f;
+    bool joyActive = (androidJoyId >= 0) && (fabsf(androidMoveX) > 0.001f || fabsf(androidMoveY) > 0.001f);
+    DrawCircleV(nubPos, nubR, joyActive ? amber : RGBA(184, 140, 74, 255));
+    DrawCircleV(nubPos, nubR * 0.42f, RGBA(20, 18, 28, 170));
+
+    /* right rail: 2x2 action pad */
+    const char *labels[4] = { "SWAP", "GUN", "DASH", "II" };
+    Color accents[4] = { cyan, cyan, amber, cream };
+    float actY = androidCtl.btnRect[0].y - labelSize * 1.05f;
+    if (actY < labelSize * 1.1f) actY = labelSize * 1.1f;
+    AndroidDrawCenteredText("ACTIONS", V2(androidCtl.sw - rail * 0.5f, actY), labelSize, labelSize * 0.08f, cream);
+    for (int i = 0; i < 4; ++i) {
+        Rectangle r = androidCtl.btnRect[i];
+        bool down = (androidPressedBtn == i && androidPressedBtnId >= 0);
+        bool primary = (i == 2);
+        Color accent = accents[i];
+        Color fill = primary ? (down ? amber : RGBA(255, 188, 74, 46)) : (down ? accent : panel);
+        Color txt = primary ? (down ? ink : amber) : (down ? ink : cream);
+        Color edge = down ? accent : (primary ? amber : border);
+        DrawRectangleRec(r, fill);
+        DrawRectangleLinesEx(r, fmaxf(2.0f, rail * 0.012f), edge);
+        float fs = fmaxf(10.0f, fminf(r.height * 0.28f, r.width * 0.30f));
+        AndroidDrawCenteredText(labels[i], V2(r.x + r.width * 0.5f, r.y + r.height * 0.5f), fs, fs * 0.06f, txt);
+    }
+}
+#endif /* PLATFORM_ANDROID */
+
+/* Desktop mouse or synthetic Android touch-mouse for canvas UI/aim/fire. On
+ * Android raylib maps every touch to the mouse button, so we only use the
+ * viewport-filtered synthetic state there (rail touches must not click the UI). */
+static bool InputMouseDown(void) {
+#if defined(PLATFORM_ANDROID)
+    return androidMouseDown;
+#else
+    return IsMouseButtonDown(MOUSE_BUTTON_LEFT);
+#endif
+}
+static bool InputMousePressed(void) {
+#if defined(PLATFORM_ANDROID)
+    return androidMousePressed;
+#else
+    return IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
+#endif
+}
+static bool InputMouseReleased(void) {
+#if defined(PLATFORM_ANDROID)
+    return androidMouseReleased;
+#else
+    return IsMouseButtonReleased(MOUSE_BUTTON_LEFT);
+#endif
+}
+
+/* Mobile virtual joystick vector: web shell state or Android native touch rails. */
+static float TouchGet(int idx) {
+#if defined(PLATFORM_WEB)
+    return WebTouchGet(idx);
+#elif defined(PLATFORM_ANDROID)
+    if (idx == 0) return (webTouchActive || gameState == ST_PLAYING) ? 1.0f : 0.0f;
+    if (idx == 1) return androidMoveX;
+    if (idx == 2) return androidMoveY;
+    return 0.0f;
+#else
+    (void)idx;
+    return 0.0f;
+#endif
+}
+
+/* Live touch-control state from the HTML shell (web) or native Android rails.
+ * On web it is not sticky: touching enables it, trusted mouse activity disables it. */
 static bool WebTouchMode(void) {
 #if defined(PLATFORM_WEB)
     webTouchActive = WebTouchGet(0) > 0.5f;
+#elif defined(PLATFORM_ANDROID)
+    webTouchActive = true;
 #endif
     return webTouchActive;
 }
 static bool WebTouchPulse(int idx) {
 #if defined(PLATFORM_WEB)
     return WebTouchConsume(idx) != 0;
+#elif defined(PLATFORM_ANDROID)
+    bool v = false;
+    switch (idx) {
+        case 1: v = androidPulseDash; androidPulseDash = false; break;
+        case 2: v = androidPulsePickup; androidPulsePickup = false; break;
+        case 3: v = androidPulseSwap; androidPulseSwap = false; break;
+        case 4: v = androidPulsePause; androidPulsePause = false; break;
+        default: break;
+    }
+    return v;
 #else
     (void)idx;
     return false;
@@ -588,6 +879,17 @@ static bool TryAssetCandidate(const char *rel, const char *dir, const char *pref
 
 static bool ResolveAssetPath(const char *rel, char *out, size_t outSize) {
     if (!rel || !rel[0] || outSize == 0) return false;
+#if defined(PLATFORM_ANDROID)
+    /* Android: files live inside the APK under assets/ and are opened through
+     * raylib's --wrap=fopen/AAssetManager hook. The APK stores the project tree
+     * under assets/assets/..., so the project-relative path (e.g. "assets/logo.png")
+     * is passed through unchanged and FileExists() must not be consulted. */
+    size_t acl = strlen(rel);
+    if (acl >= outSize) acl = outSize - 1;
+    memcpy(out, rel, acl);
+    out[acl] = '\0';
+    return true;
+#else
     /* 1. current working directory (project root, extracted zip, web MEMFS, ...) */
     if (FileExists(rel)) {
         size_t cl = strlen(rel);
@@ -619,6 +921,7 @@ static bool ResolveAssetPath(const char *rel, char *out, size_t outSize) {
     TraceLog(LOG_WARNING, "IRONWAVE: missing asset '%s' (searched CWD, executable dir '%s', parent/share dirs, /usr/share/ironwave and /app/share/ironwave)",
              rel, exeDir[0] ? exeDir : "<unknown>");
     return false;
+#endif
 }
 
 /* ------------------------------------------------------------------------- */
@@ -778,7 +1081,13 @@ static char saveFilePath[1024] = SAVE_FILE;
  *  - Web: browser localStorage (see WebLoadSave / WebStoreSave below)
  *  - Fallback (no HOME/APPDATA): ./ironwave.sav */
 static void InitSavePath(void) {
-#ifdef _WIN32
+#if defined(PLATFORM_ANDROID)
+    struct android_app *app = GetAndroidApp();
+    if (app && app->activity && app->activity->internalDataPath) {
+        snprintf(saveFilePath, sizeof(saveFilePath), "%s/ironwave.sav", app->activity->internalDataPath);
+        return;
+    }
+#elif defined(_WIN32)
     const char *appdata = getenv("APPDATA");
     if (appdata && appdata[0]) {
         char dir[900];
@@ -2526,10 +2835,10 @@ static void UpdatePlayer(float dt) {
         if (IsKeyDown(KEY_S) || IsKeyDown(KEY_DOWN)) moveIn.y += 1.0f;
         if (touchMode) {
             /* on-screen joystick (web build on phones/tablets) */
-            moveIn.x += WebTouchGet(1);
-            moveIn.y += WebTouchGet(2);
+            moveIn.x += TouchGet(1);
+            moveIn.y += TouchGet(2);
         }
-        firing = IsMouseButtonDown(MOUSE_BUTTON_LEFT);
+        firing = InputMouseDown();
         dashPressed = IsKeyPressed(KEY_SPACE) || IsKeyPressed(KEY_LEFT_SHIFT);
         wantPickup = IsKeyPressed(KEY_E);
         if (touchMode) {
@@ -2759,7 +3068,7 @@ static void UpdateFullscreenHotkeys(void) {
     bool click = false;
     if ((gameState == ST_MENU && menuPage == 0) || gameState == ST_PAUSED) {
         if (uiFullscreenBtn.width > 0.0f && uiFullscreenBtn.height > 0.0f) {
-            click = IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && PointInRect(virtualMouse, uiFullscreenBtn);
+            click = InputMousePressed() && PointInRect(virtualMouse, uiFullscreenBtn);
         }
     }
     if (shiftEnter || altEnter) fsConsumedEnter = true;
@@ -2804,7 +3113,7 @@ static void RequestQuit(void) {
 static void UpdateMenu(float dt) {
     stateTime += dt;
     if (menuPage == 0) {
-        bool click = IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
+        bool click = InputMousePressed();
         int hovMouse = -1;
         if (PointInRect(virtualMouse, uiStartBtn)) hovMouse = 0;
         else if (PointInRect(virtualMouse, uiHowBtn)) hovMouse = 1;
@@ -2843,7 +3152,7 @@ static void UpdateMenu(float dt) {
         menuHoverPrev = soundSel;
     } else {
         if (IsKeyPressed(KEY_ESCAPE) || (!fsConsumedEnter && IsKeyPressed(KEY_ENTER)) || IsKeyPressed(KEY_BACKSPACE) ||
-            (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && PointInRect(virtualMouse, uiBackBtn))) {
+            (InputMousePressed() && PointInRect(virtualMouse, uiBackBtn))) {
             menuPage = 0;
             menuSelection = 1;
             PlaySfx(SFX_UI_CLICK, 1.0f);
@@ -2879,7 +3188,7 @@ static void UpdateUpgrade(float dt) {
     if (IsKeyPressed(KEY_ONE) || IsKeyPressed(KEY_KP_1)) PickUpgrade(0);
     else if (IsKeyPressed(KEY_TWO) || IsKeyPressed(KEY_KP_2)) PickUpgrade(1);
     else if (IsKeyPressed(KEY_THREE) || IsKeyPressed(KEY_KP_3)) PickUpgrade(2);
-    else if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && upgradeHover >= 0) PickUpgrade(upgradeHover);
+    else if (InputMousePressed() && upgradeHover >= 0) PickUpgrade(upgradeHover);
 }
 
 static void UpdatePaused(float dt) {
@@ -2893,14 +3202,14 @@ static void UpdatePaused(float dt) {
     if (m != menuHoverPrev && m != 0) PlaySfx(SFX_UI_HOVER, 1.0f);
     menuHoverPrev = m;
 
-    if (IsKeyPressed(KEY_ESCAPE) || IsKeyPressed(KEY_P) || (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && m == 1)) {
+    if (IsKeyPressed(KEY_ESCAPE) || IsKeyPressed(KEY_P) || (InputMousePressed() && m == 1)) {
         TogglePause();
-    } else if (IsKeyPressed(KEY_R) || (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && m == 2)) {
+    } else if (IsKeyPressed(KEY_R) || (InputMousePressed() && m == 2)) {
         PlaySfx(SFX_UI_CLICK, 1.1f);
         int idx = audioState.currentMusic;
         if (idx >= 0 && audioState.musicOk[idx]) ResumeMusicStream(audioState.music[idx]);
         StartRun();
-    } else if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && m == 3) {
+    } else if (InputMousePressed() && m == 3) {
         if (score > 0 || kills > 0) SaveRunBest();
         int idx = audioState.currentMusic;
         if (idx >= 0 && audioState.musicOk[idx]) { StopMusicStream(audioState.music[idx]); }
@@ -2926,10 +3235,10 @@ static void UpdateGameOver(float dt) {
 
     if (gameOverTimer > 0.55f) {
         bool enterPressed = !fsConsumedEnter && (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER));
-        if (enterPressed || IsKeyPressed(KEY_R) || (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && m == 1)) {
+        if (enterPressed || IsKeyPressed(KEY_R) || (InputMousePressed() && m == 1)) {
             PlaySfx(SFX_UI_CLICK, 1.1f);
             StartRun();
-        } else if (IsKeyPressed(KEY_ESCAPE) || (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && m == 2)) {
+        } else if (IsKeyPressed(KEY_ESCAPE) || (InputMousePressed() && m == 2)) {
             GoToMenu();
         }
     }
@@ -4981,12 +5290,27 @@ static void GameFrame(void) {
     int sw = GetScreenWidth(), sh = GetScreenHeight();
     if (sw < 1) sw = 1;
     if (sh < 1) sh = 1;
+#if defined(PLATFORM_ANDROID)
+    /* Reserve dedicated touch rails on both sides so on-screen controls never
+     * cover the HUD/minimap; the 16:9 canvas stays centred between them. */
+    AndroidComputeControls(sw, sh);
+    float androidAvailW = (float)sw - 2.0f * androidCtl.rail;
+    gameViewScale = fminf(androidAvailW / (float)VW, (float)sh / (float)VH);
+    if (gameViewScale < 0.01f) gameViewScale = 0.01f;
+    gameViewport.width = (float)VW * gameViewScale;
+    gameViewport.height = (float)VH * gameViewScale;
+    gameViewport.x = ((float)sw - gameViewport.width) * 0.5f;
+    gameViewport.y = ((float)sh - gameViewport.height) * 0.5f;
+    AndroidUpdateTouch();
+    windowMouseRaw = androidMousePos;
+#else
     gameViewScale = fminf((float)sw / (float)VW, (float)sh / (float)VH);
     gameViewport.width = (float)VW * gameViewScale;
     gameViewport.height = (float)VH * gameViewScale;
     gameViewport.x = ((float)sw - gameViewport.width) * 0.5f;
     gameViewport.y = ((float)sh - gameViewport.height) * 0.5f;
     windowMouseRaw = GetMousePosition();
+#endif
     virtualMouse = V2((windowMouseRaw.x - gameViewport.x) / gameViewScale,
                       (windowMouseRaw.y - gameViewport.y) / gameViewScale);
 
@@ -5029,6 +5353,9 @@ static void GameFrame(void) {
     BeginDrawing();
     ClearBackground(BLACK);
     DrawTexturePro(renderTarget.texture, (Rectangle){ 0, 0, (float)VW, -(float)VH }, gameViewport, V2(0, 0), 0.0f, WHITE);
+#if defined(PLATFORM_ANDROID)
+    DrawAndroidTouchControls();
+#endif
     EndDrawing();
 }
 
@@ -5096,6 +5423,11 @@ int main(void) {
     gameState = ST_MENU;
     stateTime = 0.0f;
     ShowCursor();
+#if defined(PLATFORM_ANDROID)
+    /* Native Android is always a touch device: enable the touch HUD hint and
+     * hide the mouse crosshair from the very first frame. */
+    webTouchActive = true;
+#endif
     SetMusicTrack(MUS_MENU);
     if (bot.enabled || bot.autoStart) {
         StartRunAtWave(bot.enabled ? startWaveOverride : 1);
