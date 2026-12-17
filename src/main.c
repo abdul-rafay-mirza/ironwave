@@ -16,8 +16,8 @@
 #if defined(PLATFORM_WEB)
 #include <emscripten/emscripten.h>
 
-/* Mobile touch controls: the HTML shell writes joystick/button state into
- * window.__iwTouch; these helpers let the C game read and consume it. */
+/* Mobile touch controls: the HTML shell writes joystick/button/aim-stick state
+ * and desktop-web aim settings into window.__iwTouch; these helpers read it. */
 EM_JS(float, WebTouchGet, (int idx), {
     var t = window.__iwTouch || {};
     if (idx === 0) return t.active ? 1.0 : 0.0;
@@ -27,6 +27,9 @@ EM_JS(float, WebTouchGet, (int idx), {
     if (idx === 4) return t.aiming ? 1.0 : 0.0;
     if (idx === 5) return t.aimX || 0.0;
     if (idx === 6) return t.aimY || 0.0;
+    if (idx === 7) return t.desktopAuto ? 1.0 : 0.0;
+    if (idx === 8) return t.aimDirX || 0.0;
+    if (idx === 9) return t.aimDirY || 0.0;
     return 0.0;
 });
 EM_JS(int, WebTouchConsume, (int idx), {
@@ -3001,7 +3004,9 @@ static void UpdatePlayer(float dt) {
     /* Web touch manual aim (Settings -> MANUAL AIM): finger state from the shell. */
     bool webManualAim = touchMode && WebTouchGet(3) > 0.5f;
     bool webAimHeld = webManualAim && WebTouchGet(4) > 0.5f;
-    Vector2 webAimPoint = V2(WebTouchGet(5), WebTouchGet(6));
+    Vector2 webAimDir = V2(WebTouchGet(8), WebTouchGet(9));
+    /* Desktop/laptop web automatic aim (WebTouchGet(7)); ignored while touch controls are active. */
+    bool webDesktopAutoAim = !touchMode && WebTouchGet(7) > 0.5f;
 #endif
     Vector2 moveIn = V2(0, 0);
     bool firing = false;
@@ -3031,6 +3036,8 @@ static void UpdatePlayer(float dt) {
 #if defined(PLATFORM_WEB)
         /* Manual touch aim fires only while the aim finger is held on the arena. */
         if (webManualAim) firing = webAimHeld;
+        /* Desktop web automatic aim ignores mouse firing; auto-fire is set below. */
+        if (webDesktopAutoAim) firing = false;
 #endif
         dashPressed = IsKeyPressed(KEY_SPACE) || IsKeyPressed(KEY_LEFT_SHIFT);
         wantPickup = IsKeyPressed(KEY_E);
@@ -3063,10 +3070,31 @@ static void UpdatePlayer(float dt) {
 #endif
 #if defined(PLATFORM_WEB)
         if (!manualAimHandled && webManualAim) {
-            /* Manual touch aim: aim from the player toward the finger's world point,
-               hold-to-fire, no nearest-enemy lock-on or movement/mouse fallback. */
+            /* Manual touch aim (right AIM joystick): aim from the player along the
+               normalized stick direction while held, hold-to-fire, no lock-on. */
             if (webAimHeld) {
-                player.aimTarget = V2Add(cameraTopLeft, webAimPoint);
+                player.aimTarget = V2Add(player.pos, V2Scale(webAimDir, 100.0f));
+                firing = true;
+            } else {
+                firing = false;
+                player.aimTarget = V2Add(player.pos, V2FromAngle(player.aimAngle));
+            }
+            manualAimHandled = true;
+        }
+        if (!manualAimHandled && webDesktopAutoAim) {
+            /* Desktop web automatic aim (Settings -> Automatic Aim): lock onto the
+               nearest active enemy and auto-fire only within range. Out of range or
+               with no enemies, keep the last aim direction and hold fire. */
+            Enemy *nearest = NULL;
+            float bestD2 = 1e30f;
+            for (int i = 0; i < MAX_ENEMIES; ++i) {
+                Enemy *e = &enemies[i];
+                if (!e->active) continue;
+                float d2 = Dist2(e->pos, player.pos);
+                if (d2 < bestD2) { bestD2 = d2; nearest = e; }
+            }
+            if (nearest && bestD2 < 330.0f * 330.0f) {
+                player.aimTarget = nearest->pos;
                 firing = true;
             } else {
                 firing = false;
@@ -4828,7 +4856,8 @@ static void DrawHud(void) {
         int hintY = 338;
         DrawPanelBox((int)(hintCx - (float)hintW * 0.5f), hintY, hintW, 15, FadeC(C_PANEL, a * 0.92f), FadeC(C_BORDER, a), FadeC(C_AMBER, a));
 #if defined(PLATFORM_WEB)
-        if (webTouchActive && WebTouchGet(3) > 0.5f) DrawTextPxCentered("MOVE // HOLD ARENA TO AIM+FIRE // DASH // GUN // SWAP", hintCx, (float)hintY + 4.0f, 1, FadeC(C_CREAM, a * 0.92f));
+        if (!webTouchActive && WebTouchGet(7) > 0.5f) DrawTextPxCentered("WASD MOVE  AUTO-AIM FIRE  SPACE DASH  E GUN  Q SWAP", hintCx, (float)hintY + 4.0f, 1, FadeC(C_CREAM, a * 0.92f));
+        else if (webTouchActive && WebTouchGet(3) > 0.5f) DrawTextPxCentered("LEFT MOVE // R STICK AIM+FIRE // DASH // GUN // SWAP", hintCx, (float)hintY + 4.0f, 1, FadeC(C_CREAM, a * 0.92f));
         else
 #endif
         if (webTouchActive) DrawTextPxCentered("JOYSTICK MOVE  //  AUTO-AIM FIRE  //  DASH  //  GUN  //  SWAP", hintCx, (float)hintY + 4.0f, 1, FadeC(C_CREAM, a * 0.92f));
@@ -4851,6 +4880,9 @@ static void DrawHud(void) {
 
 static void DrawCrosshair(void) {
     if (bot.enabled || webTouchActive) return; /* touch mode uses auto-aim; hide the mouse reticle */
+#if defined(PLATFORM_WEB)
+    if (WebTouchGet(7) > 0.5f) return; /* desktop web automatic aim draws its own target ring */
+#endif
     float mx = virtualMouse.x, my = virtualMouse.y;
     if (mx < -10 || mx > (float)viewW + 10 || my < -10 || my > VH + 10) return;
     Vector2 wp = V2Add(cameraTopLeft, virtualMouse);
@@ -4883,13 +4915,18 @@ static void DrawCrosshair(void) {
 }
 
 #if defined(PLATFORM_WEB)
-/* Manual touch aim feedback: amber/cyan ring + inner dot at the aim finger,
- * plus a dashed aim line from the player toward the finger (virtual 640x360). */
+/* Manual touch aim feedback (right AIM joystick): dashed aim line from the player
+ * along the stick direction + amber/cyan ring reticle ~110 virtual px out. */
 static void DrawWebManualAim(void) {
     if (gameState != ST_PLAYING || bot.enabled || !webTouchActive) return;
     if (WebTouchGet(3) <= 0.5f || WebTouchGet(4) <= 0.5f) return;
-    Vector2 aim = V2(Clampf(WebTouchGet(5), 0.0f, (float)viewW), Clampf(WebTouchGet(6), 0.0f, (float)VH));
+    Vector2 aimDir = V2(WebTouchGet(8), WebTouchGet(9));
+    float aimLen = V2Len(aimDir);
+    if (aimLen < 0.01f) return;
+    aimDir = V2Scale(aimDir, 1.0f / aimLen);
     Vector2 from = W2S(player.pos);
+    Vector2 aim = V2(Clampf(from.x + aimDir.x * 110.0f, 14.0f, (float)viewW - 14.0f),
+                      Clampf(from.y + aimDir.y * 110.0f, 14.0f, (float)VH - 14.0f));
     Vector2 d = V2Sub(aim, from);
     float len = V2Len(d);
     if (len > 16.0f) {
@@ -4915,6 +4952,31 @@ static void DrawWebManualAim(void) {
     DrawRectangle(ax, ay - 16, 1, 3, C_AMBER);
     DrawRectangle(ax - 1, ay + 13, 3, 5, C_INK);
     DrawRectangle(ax, ay + 14, 1, 3, C_AMBER);
+}
+
+/* Subtle amber target ring around the auto-aimed enemy for desktop web automatic aim.
+ * Drawn before the HUD so panels never get covered by the ring. */
+static void DrawWebDesktopAutoTarget(void) {
+    if (gameState != ST_PLAYING || bot.enabled || webTouchActive) return;
+    if (WebTouchGet(7) <= 0.5f) return;
+    Enemy *nearest = NULL;
+    float bestD2 = 1e30f;
+    for (int i = 0; i < MAX_ENEMIES; ++i) {
+        Enemy *e = &enemies[i];
+        if (!e->active) continue;
+        float d2 = Dist2(e->pos, player.pos);
+        if (d2 < bestD2) { bestD2 = d2; nearest = e; }
+    }
+    if (!nearest || bestD2 >= 330.0f * 330.0f) return;
+    Vector2 s = W2S(nearest->pos);
+    if (s.x < -24.0f || s.x > (float)viewW + 24.0f || s.y < -24.0f || s.y > (float)VH + 24.0f) return;
+    float r = nearest->radius + 6.0f + sinf(globalTime * 6.0f) * 1.2f;
+    DrawRing(s, r - 2.0f, r, 0.0f, 360.0f, 24, RGBA(20, 18, 28, 160));
+    DrawRing(s, r - 1.5f, r - 0.5f, 0.0f, 360.0f, 24, FadeC(C_AMBER, 0.85f));
+    DrawRectangle((int)floorf(s.x - r) - 3, (int)floorf(s.y), 3, 1, C_AMBER);
+    DrawRectangle((int)floorf(s.x + r) + 1, (int)floorf(s.y), 3, 1, C_AMBER);
+    DrawRectangle((int)floorf(s.x), (int)floorf(s.y - r) - 3, 1, 3, C_AMBER);
+    DrawRectangle((int)floorf(s.x), (int)floorf(s.y + r) + 1, 1, 3, C_AMBER);
 }
 #endif
 
@@ -5757,6 +5819,9 @@ static void DrawGame(void) {
     DrawBulletsLayer();
     DrawFloatTextsLayer();
     if (gameState == ST_PLAYING) { DrawCratePrompt(); DrawOffscreenBossIndicator(); }
+#if defined(PLATFORM_WEB)
+    DrawWebDesktopAutoTarget();
+#endif
 
     if (gameState != ST_GAMEOVER) DrawHud();
     if (gameState == ST_PLAYING) {

@@ -115,6 +115,83 @@ body.touch-mode.in-game #stick-base {
   flex: 0 0 auto;
 }
 
+/* ---- Right AIM joystick (manual touch aim only) ---- */
+#aim-stick-zone { display: none; }
+#aim-stick-base {
+  position: relative;
+  margin: 0;
+  width: clamp(72px, 11vw, 104px);
+  height: clamp(72px, 11vw, 104px);
+  flex: 0 0 auto;
+  border-radius: 50%;
+  border: 3px solid rgba(78, 230, 211, 0.8);
+  background: radial-gradient(circle, rgba(20, 18, 28, 0.32) 0 34%, rgba(20, 18, 28, 0.58) 35% 100%);
+  box-shadow: inset 0 0 0 2px rgba(20, 18, 28, 0.65), 0 4px 0 rgba(0, 0, 0, 0.35);
+}
+#aim-stick-base::before, #aim-stick-base::after {
+  content: "";
+  position: absolute;
+  background: rgba(245, 238, 220, 0.35);
+}
+#aim-stick-base::before { left: 50%; top: 8%; bottom: 8%; width: 1px; }
+#aim-stick-base::after { top: 50%; left: 8%; right: 8%; height: 1px; }
+#aim-stick-nub {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 44%;
+  height: 44%;
+  margin: -22% 0 0 -22%;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #d9fffa, #4ee6d3 55%, #1e7d72);
+  border: 3px solid #14121c;
+  box-shadow: 0 3px 0 rgba(0, 0, 0, 0.45);
+  will-change: transform;
+}
+
+/* Landscape manual aim: AIM joystick in the top of the right rail, action pad
+ * compacted into the bottom of the rail (never over the 16:9 canvas/HUD). */
+@media (orientation: landscape) {
+  body.touch-mode.in-game.aim-manual:not(.mouse-mode) #aim-stick-zone {
+    display: flex;
+    position: absolute;
+    right: 0;
+    top: 0;
+    width: var(--rail);
+    height: 46%;
+    z-index: 2;
+    align-items: center;
+    justify-content: center;
+    pointer-events: auto;
+    touch-action: none;
+    background: linear-gradient(270deg, rgba(20, 18, 28, 0.97), rgba(20, 18, 28, 0.84));
+    border-left: 1px solid rgba(92, 86, 120, 0.55);
+    box-shadow: inset 10px 0 24px rgba(0, 0, 0, 0.38);
+  }
+  body.touch-mode.in-game.aim-manual:not(.mouse-mode) #aim-stick-zone::before {
+    content: "AIM";
+    position: absolute;
+    top: 10px;
+    left: 0;
+    right: 0;
+    text-align: center;
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 0.2em;
+    color: var(--muted, #a79fbd);
+    opacity: 0.75;
+    pointer-events: none;
+  }
+  body.touch-mode.in-game.aim-manual:not(.mouse-mode) #touch-buttons {
+    top: auto;
+    bottom: 0;
+    height: 54%;
+    align-content: end;
+    padding-bottom: max(10px, env(safe-area-inset-bottom));
+  }
+  body.touch-mode.in-game.aim-manual:not(.mouse-mode) #touch-buttons::before { display: none; }
+}
+
 /* ---- Right rail: action buttons (2x2 grid) ---- */
 body.touch-mode.in-game #touch-buttons {
   position: absolute;
@@ -245,11 +322,85 @@ body.touch-mode.in-game .tbtn.dash {
     height: clamp(48px, 12vw, 64px);
     font-size: clamp(10px, 2.8vw, 14px);
   }
+
+  /* Portrait manual aim: two sticks side-by-side up top, compact button row below. */
+  body.touch-mode.in-game.aim-manual:not(.mouse-mode) #stick-zone {
+    left: 0;
+    top: 0;
+    width: 50%;
+    height: 58%;
+    border-right: 1px solid rgba(92, 86, 120, 0.35);
+  }
+  body.touch-mode.in-game.aim-manual:not(.mouse-mode) #stick-base {
+    width: clamp(88px, 24vw, 132px);
+    height: clamp(88px, 24vw, 132px);
+  }
+  body.touch-mode.in-game.aim-manual:not(.mouse-mode) #aim-stick-zone {
+    display: flex;
+    position: absolute;
+    right: 0;
+    top: 0;
+    width: 50%;
+    height: 58%;
+    z-index: 2;
+    align-items: center;
+    justify-content: center;
+    pointer-events: auto;
+    touch-action: none;
+  }
+  body.touch-mode.in-game.aim-manual:not(.mouse-mode) #aim-stick-zone::before {
+    content: "AIM";
+    position: absolute;
+    top: 10px;
+    left: 0;
+    right: 0;
+    text-align: center;
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 0.2em;
+    color: var(--muted, #a79fbd);
+    opacity: 0.75;
+    pointer-events: none;
+  }
+  body.touch-mode.in-game.aim-manual:not(.mouse-mode) #aim-stick-base {
+    width: clamp(88px, 24vw, 132px);
+    height: clamp(88px, 24vw, 132px);
+  }
+  body.touch-mode.in-game.aim-manual:not(.mouse-mode) #touch-buttons {
+    left: 0;
+    right: 0;
+    top: auto;
+    bottom: 0;
+    width: 100%;
+    height: 38%;
+    padding: 0 8px max(8px, env(safe-area-inset-bottom));
+    display: grid;
+    grid-template-columns: 1fr 1fr 1.15fr 0.8fr;
+    grid-template-rows: 1fr;
+    grid-template-areas: "swap pickup dash pause";
+    align-content: center;
+    gap: 6px;
+    background: transparent;
+    border-left: 0;
+    box-shadow: none;
+  }
+  body.touch-mode.in-game.aim-manual:not(.mouse-mode) #touch-buttons::before { display: none; }
+  body.touch-mode.in-game.aim-manual:not(.mouse-mode) .tbtn,
+  body.touch-mode.in-game.aim-manual:not(.mouse-mode) .tbtn[data-act="dash"],
+  body.touch-mode.in-game.aim-manual:not(.mouse-mode) .tbtn.dash {
+    height: clamp(44px, 12vw, 58px);
+    font-size: clamp(10px, 2.6vw, 14px);
+  }
+  body.touch-mode.in-game.aim-manual:not(.mouse-mode) .tbtn[data-act="swap"] { grid-area: swap; }
+  body.touch-mode.in-game.aim-manual:not(.mouse-mode) .tbtn[data-act="pickup"] { grid-area: pickup; }
+  body.touch-mode.in-game.aim-manual:not(.mouse-mode) .tbtn[data-act="dash"],
+  body.touch-mode.in-game.aim-manual:not(.mouse-mode) .tbtn.dash { grid-area: dash; }
+  body.touch-mode.in-game.aim-manual:not(.mouse-mode) .tbtn[data-act="pause"] { grid-area: pause; }
 }
 
 /* ------------------------------------------------------------------ */
-/* Touch-mode aim settings: floating button + modal sheet              */
-/* Desktop / mouse-mode never sees these controls.                     */
+/* Aim settings: floating button + modal sheet (desktop + touch)      */
+/* Button shows only on menu / pause; hidden during play/upgrade/over. */
 /* ------------------------------------------------------------------ */
 #settings-btn {
   display: none;
@@ -290,9 +441,9 @@ body.touch-mode.in-game .tbtn.dash {
   color: #4a3310;
   white-space: nowrap;
 }
-body.touch-mode.aim-manual #settings-btn .sb-mode { color: #0d4a43; }
-body.touch-mode.in-menu:not(.mouse-mode) #settings-btn,
-body.touch-mode.in-pause:not(.mouse-mode) #settings-btn { display: flex; }
+body.aim-manual #settings-btn .sb-mode { color: #0d4a43; }
+body.in-menu #settings-btn,
+body.in-pause #settings-btn { display: flex; }
 
 #aim-settings {
   position: fixed;
@@ -306,7 +457,6 @@ body.touch-mode.in-pause:not(.mouse-mode) #settings-btn { display: flex; }
   touch-action: none;
 }
 #aim-settings.hidden { display: none; }
-body:not(.touch-mode) #aim-settings { display: none !important; }
 
 .aim-panel {
   width: min(600px, 100%);

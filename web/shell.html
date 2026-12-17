@@ -224,7 +224,7 @@
         </div>
       </div>
 
-      <!-- Touch-mode only: floating settings button (shown on title / pause via body state classes). -->
+      <!-- Settings button (shown on title / pause via body state classes, desktop + touch). -->
       <button id="settings-btn" type="button" aria-haspopup="dialog" aria-expanded="false" aria-label="Aim settings">
         <span class="sb-main"><span class="sb-gear" aria-hidden="true">&#9881;</span> SETTINGS</span>
         <span class="sb-mode" id="settings-mode-label">AUTO AIM</span>
@@ -233,6 +233,9 @@
       <div id="touch" aria-hidden="true">
         <div id="stick-zone">
           <div id="stick-base"><div id="stick-nub"></div></div>
+        </div>
+        <div id="aim-stick-zone">
+          <div id="aim-stick-base"><div id="aim-stick-nub"></div></div>
         </div>
         <div id="touch-buttons">
           <button class="tbtn" type="button" data-act="swap">SWAP</button>
@@ -257,32 +260,32 @@
   </footer>
 </div>
 
-<!-- Touch-mode only: aim mode settings sheet (HTML/CSS overlay above the canvas). -->
+<!-- Aim mode settings sheet (HTML/CSS overlay above the canvas; desktop + touch contexts). -->
 <div id="aim-settings" class="hidden" role="dialog" aria-modal="true" aria-labelledby="aim-settings-title">
   <div class="aim-panel" id="aim-panel">
     <div class="aim-head">
       <div>
         <h2 class="aim-title" id="aim-settings-title">SETTINGS</h2>
-        <div class="aim-sub">AIMING</div>
+        <div class="aim-sub" id="aim-settings-sub">AIMING</div>
       </div>
       <div class="aim-gear" aria-hidden="true">&#9881;</div>
     </div>
     <div class="aim-cards" role="radiogroup" aria-label="Aiming mode">
-      <button class="aim-card" type="button" role="radio" aria-checked="true" data-aim="auto">
+      <button class="aim-card" type="button" role="radio" aria-checked="false" data-aim="auto">
         <span class="aim-card-head">
           <span class="aim-radio" aria-hidden="true"></span>
           <span class="aim-card-title">AUTOMATIC AIM</span>
           <span class="aim-check" aria-hidden="true">&#10003;</span>
         </span>
-        <span class="aim-card-desc">Move with the joystick. The game aims and fires at the nearest enemy automatically.</span>
+        <span class="aim-card-desc" id="aim-desc-auto">Move with the joystick. The game aims and fires at the nearest enemy automatically.</span>
       </button>
-      <button class="aim-card" type="button" role="radio" aria-checked="false" data-aim="manual">
+      <button class="aim-card" type="button" role="radio" aria-checked="true" data-aim="manual">
         <span class="aim-card-head">
           <span class="aim-radio" aria-hidden="true"></span>
           <span class="aim-card-title">MANUAL AIM</span>
           <span class="aim-check" aria-hidden="true">&#10003;</span>
         </span>
-        <span class="aim-card-desc">Hold or drag anywhere on the arena to aim and fire. Lift your finger to stop shooting.</span>
+        <span class="aim-card-desc" id="aim-desc-manual">Move with the left joystick. Push the right aim joystick to aim and fire. Release it to stop shooting.</span>
       </button>
     </div>
     <button id="aim-close" type="button">CLOSE / BACK</button>
@@ -481,45 +484,46 @@
     var touchCapable = (coarsePointer && noHover) || mobileUA;
     var canvas = document.getElementById('canvas');
     var iwTouch = window.__iwTouch = window.__iwTouch || { active: false, moveX: 0, moveY: 0, dash: 0, pickup: 0, swap: 0, pause: 0 };
-    // Aim-mode bridge fields read live by the C game via WebTouchGet(3..6):
-    //   manual = localStorage aim mode is 'manual'
-    //   aiming = the aim finger is currently on the arena canvas
-    //   aimX/aimY = aim finger position in virtual 640x360 canvas coordinates
+    // Aim-mode bridge fields read live by the C game via WebTouchGet(3..9):
+    //   manual      = touch aim mode is 'manual'
+    //   aiming      = the right AIM joystick is pushed past its deadzone
+    //   aimX/aimY   = legacy finger-aim fields (kept at 0; no longer used for touch aiming)
+    //   desktopAuto = desktop/laptop aim mode is 'auto' (mouse-mode / non-touch)
+    //   aimDirX/Y   = normalized right AIM joystick direction
     if (typeof iwTouch.manual !== 'boolean') iwTouch.manual = false;
     iwTouch.aiming = false;
     iwTouch.aimX = 0;
     iwTouch.aimY = 0;
+    if (typeof iwTouch.aimDirX !== 'number') iwTouch.aimDirX = 0;
+    if (typeof iwTouch.aimDirY !== 'number') iwTouch.aimDirY = 0;
+    if (typeof iwTouch.desktopAuto !== 'boolean') iwTouch.desktopAuto = false;
 
-    var AIM_STORAGE_KEY = 'ironwave_aim_mode_v1';
-    var aimMode = 'auto';
-    var aimId = null;
+    // Two independent persisted settings: touch defaults to auto (mobile first-run),
+    // desktop/laptop defaults to manual (mouse aim + hold-LMB, the existing behavior).
+    var TOUCH_AIM_STORAGE_KEY = 'ironwave_aim_mode_v1';
+    var DESKTOP_AIM_STORAGE_KEY = 'ironwave_aim_mode_desktop_v1';
+    var touchAimMode = 'auto';
+    var desktopAimMode = 'manual';
     try {
-      var savedAim = window.localStorage ? window.localStorage.getItem(AIM_STORAGE_KEY) : null;
-      if (savedAim === 'manual' || savedAim === 'auto') aimMode = savedAim;
+      if (window.localStorage) {
+        var savedTouchAim = window.localStorage.getItem(TOUCH_AIM_STORAGE_KEY);
+        if (savedTouchAim === 'manual' || savedTouchAim === 'auto') touchAimMode = savedTouchAim;
+        var savedDesktopAim = window.localStorage.getItem(DESKTOP_AIM_STORAGE_KEY);
+        if (savedDesktopAim === 'manual' || savedDesktopAim === 'auto') desktopAimMode = savedDesktopAim;
+      }
     } catch (err) { /* storage can be unavailable (private mode / file://) */ }
-    iwTouch.manual = (aimMode === 'manual');
+    iwTouch.manual = (touchAimMode === 'manual');
+    iwTouch.desktopAuto = (desktopAimMode === 'auto');
 
     function inGameplay() { return document.body.classList.contains('in-game'); }
     function clearAim() {
-      aimId = null;
+      aimStickId = null;
+      if (aimNub) aimNub.style.transform = 'translate(0,0)';
       iwTouch.aiming = false;
+      iwTouch.aimDirX = 0;
+      iwTouch.aimDirY = 0;
       iwTouch.aimX = 0;
       iwTouch.aimY = 0;
-    }
-    function canvasVirtualPoint(clientX, clientY) {
-      var r = canvas.getBoundingClientRect();
-      var w = r.width || 1, h = r.height || 1;
-      var vx = (clientX - r.left) / w * 640;
-      var vy = (clientY - r.top) / h * 360;
-      if (vx < 0) vx = 0; else if (vx > 640) vx = 640;
-      if (vy < 0) vy = 0; else if (vy > 360) vy = 360;
-      return { x: Math.round(vx * 100) / 100, y: Math.round(vy * 100) / 100 };
-    }
-    function setAimFromTouch(t) {
-      var p = canvasVirtualPoint(t.clientX, t.clientY);
-      iwTouch.aimX = p.x;
-      iwTouch.aimY = p.y;
-      iwTouch.aiming = true;
     }
 
     function enableTouchMode() {
@@ -537,6 +541,7 @@
     // mouse aim + hold-LMB firing. Synthetic (untrusted) shell events are ignored.
     function enterMouseMode(e) {
       if (!e || e.isTrusted !== true) return;
+      if (mouseStick || mouseAimStick) return; /* synthetic mouse-drag joystick testing */
       iwTouch.active = false;
       iwTouch.moveX = 0; iwTouch.moveY = 0;
       iwTouch.dash = 0; iwTouch.pickup = 0; iwTouch.swap = 0; iwTouch.pause = 0;
@@ -544,7 +549,6 @@
       stickId = null;
       mouseStick = false;
       clearAim();
-      closeSettings();
       if (document.body.classList.contains('touch-mode')) document.body.classList.add('mouse-mode');
     }
     window.addEventListener('touchstart', function () { enterTouchInput(); }, { passive: true, capture: true });
@@ -616,6 +620,66 @@
     window.addEventListener('mousemove', function (e) { if (mouseStick) setStick(e.clientX - stickCX, e.clientY - stickCY); });
     window.addEventListener('mouseup', function () { if (mouseStick) { mouseStick = false; resetStick(); } });
 
+    // ---- right aim joystick (manual touch aim; visible only in-game + touch manual) ----
+    var aimZone = document.getElementById('aim-stick-zone');
+    var aimBase = document.getElementById('aim-stick-base');
+    var aimNub = document.getElementById('aim-stick-nub');
+    var aimStickId = null, aimCX = 0, aimCY = 0, aimR = 40, mouseAimStick = false;
+
+    function setAimStick(dx, dy) {
+      var len = Math.hypot(dx, dy);
+      if (len > aimR) { dx *= aimR / len; dy *= aimR / len; }
+      aimNub.style.transform = 'translate(' + dx.toFixed(1) + 'px,' + dy.toFixed(1) + 'px)';
+      var nx = dx / aimR, ny = dy / aimR;
+      var mag = Math.hypot(nx, ny);
+      if (mag < 0.16) { nx = 0; ny = 0; mag = 0; }
+      else { nx /= mag; ny /= mag; }
+      iwTouch.aimDirX = nx;
+      iwTouch.aimDirY = ny;
+      iwTouch.aiming = (mag > 0);
+    }
+    function aimStickStart(e) {
+      if (aimStickId !== null) return;
+      var t = e.changedTouches[0];
+      aimStickId = t.identifier;
+      var b = aimBase.getBoundingClientRect();
+      aimCX = b.left + b.width / 2; aimCY = b.top + b.height / 2; aimR = b.width * 0.32;
+      iwTouch.active = true;
+      setAimStick(t.clientX - aimCX, t.clientY - aimCY);
+      e.preventDefault(); e.stopPropagation();
+    }
+    function aimStickMove(e) {
+      if (aimStickId === null) return;
+      for (var i = 0; i < e.changedTouches.length; i++) {
+        var t = e.changedTouches[i];
+        if (t.identifier === aimStickId) { setAimStick(t.clientX - aimCX, t.clientY - aimCY); e.preventDefault(); }
+      }
+    }
+    function aimStickEnd(e) {
+      if (aimStickId === null) return;
+      for (var i = 0; i < e.changedTouches.length; i++) {
+        if (e.changedTouches[i].identifier === aimStickId) {
+          clearAim(); e.preventDefault();
+        }
+      }
+    }
+    if (aimZone) {
+      aimZone.addEventListener('touchstart', aimStickStart, { passive: false });
+      aimZone.addEventListener('touchmove', aimStickMove, { passive: false });
+      aimZone.addEventListener('touchend', aimStickEnd, { passive: false });
+      aimZone.addEventListener('touchcancel', aimStickEnd, { passive: false });
+      // Mouse drag on the AIM joystick (handy for testing with ?touch=1 on desktop).
+      aimZone.addEventListener('mousedown', function (e) {
+        mouseAimStick = true; var b = aimBase.getBoundingClientRect();
+        aimCX = b.left + b.width / 2; aimCY = b.top + b.height / 2; aimR = b.width * 0.32;
+        iwTouch.active = true; setAimStick(e.clientX - aimCX, e.clientY - aimCY);
+        e.preventDefault(); e.stopPropagation();
+      });
+      aimZone.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+    }
+    window.addEventListener('mousemove', function (e) { if (mouseAimStick) setAimStick(e.clientX - aimCX, e.clientY - aimCY); });
+    window.addEventListener('mouseup', function () { if (mouseAimStick) { mouseAimStick = false; clearAim(); } });
+
     // ---- action buttons (pulses consumed by the C game) ----
     var btns = document.querySelectorAll('.tbtn[data-act]');
     function pressBtn(btn) {
@@ -638,38 +702,62 @@
       })(btns[i]);
     }
 
-    // ---- touch-mode aim settings sheet ----
+    // ---- aim settings sheet (edits touch setting on touch devices, desktop setting otherwise) ----
     var settingsBtn = document.getElementById('settings-btn');
     var settingsModeLabel = document.getElementById('settings-mode-label');
+    var settingsSubEl = document.getElementById('aim-settings-sub');
+    var descAutoEl = document.getElementById('aim-desc-auto');
+    var descManualEl = document.getElementById('aim-desc-manual');
     var aimModal = document.getElementById('aim-settings');
     var aimCards = document.querySelectorAll('.aim-card[data-aim]');
     var aimCloseBtn = document.getElementById('aim-close');
     var settingsOpen = false;
+    var TOUCH_DESC_AUTO = 'Move with the joystick. The game aims and fires at the nearest enemy automatically.';
+    var TOUCH_DESC_MANUAL = 'Move with the left joystick. Push the right aim joystick to aim and fire. Release it to stop shooting.';
+    var DESKTOP_DESC_AUTO = 'WASD moves. The game aims and fires at the nearest enemy automatically.';
+    var DESKTOP_DESC_MANUAL = 'Mouse aims. Hold left click to fire at will.';
 
+    function isTouchAimContext() {
+      return document.body.classList.contains('touch-mode') && !document.body.classList.contains('mouse-mode');
+    }
     function updateAimModeUI() {
+      var touchCtx = isTouchAimContext();
+      var mode = touchCtx ? touchAimMode : desktopAimMode;
       for (var c = 0; c < aimCards.length; c++) {
         var card = aimCards[c];
-        var selected = card.getAttribute('data-aim') === aimMode;
+        var selected = card.getAttribute('data-aim') === mode;
         card.classList.toggle('selected', selected);
         card.setAttribute('aria-checked', selected ? 'true' : 'false');
       }
-      if (settingsModeLabel) settingsModeLabel.textContent = (aimMode === 'manual') ? 'MANUAL AIM' : 'AUTO AIM';
-      document.body.classList.toggle('aim-manual', aimMode === 'manual');
-      document.body.classList.toggle('aim-auto', aimMode !== 'manual');
+      if (settingsModeLabel) settingsModeLabel.textContent = (mode === 'manual') ? 'MANUAL AIM' : 'AUTO AIM';
+      if (settingsSubEl) settingsSubEl.textContent = touchCtx ? 'AIMING // TOUCH' : 'AIMING // DESKTOP';
+      if (descAutoEl) descAutoEl.textContent = touchCtx ? TOUCH_DESC_AUTO : DESKTOP_DESC_AUTO;
+      if (descManualEl) descManualEl.textContent = touchCtx ? TOUCH_DESC_MANUAL : DESKTOP_DESC_MANUAL;
+      document.body.classList.toggle('aim-manual', mode === 'manual');
+      document.body.classList.toggle('aim-auto', mode !== 'manual');
     }
     function applyAimMode(mode, persist) {
-      aimMode = (mode === 'manual') ? 'manual' : 'auto';
-      iwTouch.manual = (aimMode === 'manual');
-      if (aimMode !== 'manual') clearAim();
-      if (persist) {
-        try { if (window.localStorage) window.localStorage.setItem(AIM_STORAGE_KEY, aimMode); } catch (err) {}
+      var normalized = (mode === 'manual') ? 'manual' : 'auto';
+      if (isTouchAimContext()) {
+        touchAimMode = normalized;
+        iwTouch.manual = (touchAimMode === 'manual');
+        if (touchAimMode !== 'manual') clearAim();
+        if (persist) {
+          try { if (window.localStorage) window.localStorage.setItem(TOUCH_AIM_STORAGE_KEY, touchAimMode); } catch (err) {}
+        }
+      } else {
+        desktopAimMode = normalized;
+        iwTouch.desktopAuto = (desktopAimMode === 'auto');
+        if (persist) {
+          try { if (window.localStorage) window.localStorage.setItem(DESKTOP_AIM_STORAGE_KEY, desktopAimMode); } catch (err) {}
+        }
       }
       updateAimModeUI();
     }
     function openSettings() {
       if (settingsOpen) return;
-      if (!document.body.classList.contains('touch-mode') || document.body.classList.contains('mouse-mode')) return;
       settingsOpen = true;
+      updateAimModeUI();
       if (aimModal) aimModal.classList.remove('hidden');
       if (settingsBtn) settingsBtn.setAttribute('aria-expanded', 'true');
       clearAim();
@@ -721,8 +809,23 @@
       aimModal.addEventListener('touchcancel', function () { backdropTouch = false; }, { passive: false });
       aimModal.addEventListener('click', function (e) { if (e.target === aimModal) closeSettings(); });
     }
+    // While the settings sheet is open, don't let game hotkeys (Enter/Esc/Space/WASD...)
+    // leak through to the C game: the title/pause state must stay frozen behind it.
+    window.addEventListener('keydown', function (e) {
+      if (!settingsOpen) return;
+      if (e.key === 'Escape') { e.preventDefault(); closeSettings(); }
+      else if (e.key === 'Tab') return; /* keep modal keyboard navigation working */
+      e.stopPropagation();
+      e.stopImmediatePropagation();
+      if (e.key === ' ') e.preventDefault();
+    }, true);
+    window.addEventListener('keyup', function (e) {
+      if (!settingsOpen || e.key === 'Tab') return;
+      e.stopPropagation();
+      e.stopImmediatePropagation();
+    }, true);
 
-    // ---- canvas touches: manual aim finger in gameplay, synthetic clicks in menus ----
+    // ---- canvas touches: synthetic clicks in menus / upgrade cards; no arena touch aiming ----
     var taps = {};
     function synthClick(cx, cy) {
       function fire(type, buttons) {
@@ -738,21 +841,12 @@
       fire('mousemove', 0);
       setTimeout(function () { fire('mousedown', 1); setTimeout(function () { fire('mouseup', 0); }, 90); }, 15);
     }
-    function manualAimAllowed() {
-      return aimMode === 'manual' && !document.body.classList.contains('mouse-mode');
-    }
     canvas.addEventListener('touchstart', function (e) {
       e.preventDefault();
       var playing = inGameplay();
       for (var i = 0; i < e.changedTouches.length; i++) {
         var t = e.changedTouches[i];
-        if (playing) {
-          if (manualAimAllowed()) {
-            if (aimId === null) aimId = t.identifier;
-            if (t.identifier === aimId) setAimFromTouch(t);
-          }
-          continue; // never synthesize menu clicks during gameplay
-        }
+        if (playing) continue; // gameplay touches on the open arena do nothing; aim uses the right joystick
         taps[t.identifier] = { x: t.clientX, y: t.clientY, time: Date.now(), moved: false };
       }
     }, { passive: false });
@@ -761,10 +855,7 @@
       var playing = inGameplay();
       for (var i = 0; i < e.changedTouches.length; i++) {
         var t = e.changedTouches[i], st = taps[t.identifier];
-        if (playing) {
-          if (aimId !== null && t.identifier === aimId) setAimFromTouch(t);
-          continue;
-        }
+        if (playing) continue;
         if (st && Math.hypot(t.clientX - st.x, t.clientY - st.y) > 12) st.moved = true;
       }
     }, { passive: false });
@@ -773,16 +864,13 @@
       var playing = inGameplay();
       for (var i = 0; i < e.changedTouches.length; i++) {
         var t = e.changedTouches[i], st = taps[t.identifier];
-        if (t.identifier === aimId) clearAim();
         delete taps[t.identifier];
         if (!playing && st && !st.moved && Date.now() - st.time < 700) synthClick(t.clientX, t.clientY);
       }
     }, { passive: false });
     canvas.addEventListener('touchcancel', function (e) {
       for (var i = 0; i < e.changedTouches.length; i++) {
-        var t = e.changedTouches[i];
-        if (t.identifier === aimId) clearAim();
-        delete taps[t.identifier];
+        delete taps[e.changedTouches[i].identifier];
       }
     }, { passive: false });
     document.getElementById('touch').addEventListener('contextmenu', function (e) { e.preventDefault(); });
@@ -792,14 +880,14 @@
     function syncUiState() {
       var b = document.body;
       if (!b.classList.contains('in-game') || b.classList.contains('mouse-mode')) clearAim();
-      var allowed = b.classList.contains('touch-mode') && !b.classList.contains('mouse-mode') &&
-        (b.classList.contains('in-menu') || b.classList.contains('in-pause'));
+      var allowed = b.classList.contains('in-menu') || b.classList.contains('in-pause');
       if (!allowed) closeSettings();
+      updateAimModeUI();
     }
     if (window.MutationObserver) {
       new MutationObserver(syncUiState).observe(document.body, { attributes: true, attributeFilter: ['class'] });
     }
-    applyAimMode(aimMode, false);
+    updateAimModeUI();
   })();
 </script>
 {{{ SCRIPT }}}
