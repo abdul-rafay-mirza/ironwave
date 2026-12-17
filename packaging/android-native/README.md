@@ -50,6 +50,40 @@ APK asset layout: project `assets/` is staged under APK `assets/assets/...`
 because raylib opens `assets/logo.png` via `AAssetManager_open(am, "assets/logo.png")`,
 which resolves to APK entry `assets/assets/logo.png`.
 
+## Settings & aim modes (Android only)
+
+- **Settings screen** (`ST_SETTINGS`, 640x360 pixel UI centred via `uiOffX`),
+  reachable from the Android title **SETTINGS** button and the pause overlay
+  **SETTINGS** button. Title stack is START RUN / HOW TO PLAY / SETTINGS / QUIT;
+  pause stack is RESUME / SETTINGS / RESTART / QUIT (the desktop-only FULLSCREEN
+  button is hidden on Android pause). Back / Esc returns to the originating
+  title or pause screen; music keeps playing on title and stays paused from pause.
+- **AIMING** section offers two selectable cards (large tap targets, ACTIVE
+  indicator + highlighted border):
+  - `AUTOMATIC AIM` (default): joystick moves; the game aims and fires at the
+    nearest enemy within range.
+  - `MANUAL AIM`: hold or drag anywhere on the battlefield outside the overlay
+    controls to aim from the player toward that finger's world position and fire
+    continuously; lifting the finger stops firing and keeps the last aim angle.
+    Joystick, DASH/GUN/SWAP/II buttons and multi-touch keep working. A dashed
+    amber aim line from the player and a cyan reticle ring at the finger are
+    drawn while aiming; the HUD hint strip text switches per mode.
+- **Persistence**: toggling writes `ironwave_aim.cfg` (`auto` / `manual`) in the
+  app's `internalDataPath` next to `ironwave.sav`; loaded at startup after
+  `InitSavePath()`. `SaveData`/`SAVE_MAGIC` are unchanged. Logs:
+  `IRONWAVE: aim mode default auto`, `aim mode loaded -> manual/auto`,
+  `aim mode saved -> manual/auto`.
+- **Input**: while playing, a new touch starts the joystick if inside its base
+  zone, otherwise hits an action button, otherwise (manual mode only) becomes
+  the single aim finger; touches elsewhere in auto mode are ignored. State
+  changes clear the aim finger. Synthetic-mouse mapping is unchanged for UI.
+- **Emulator smoke test**: title -> Settings -> Manual -> Back -> force-stop /
+  relaunch (verifies `aim mode loaded -> manual`) -> start run (manual) -> two
+  held aim sweeps (`manual-play.png`, `manual-play2.png`, `manual-after.png`) ->
+  pause II -> pause Settings -> Automatic -> Back -> Resume -> `auto-play.png`.
+  Settings screenshots: `settings-auto.png`, `settings-manual.png`,
+  `pause-settings.png`, `pause-settings-auto.png`.
+
 ## Android-specific game changes (`src/main.c`)
 
 All guarded by `#if defined(PLATFORM_ANDROID)`; desktop and web builds unchanged.

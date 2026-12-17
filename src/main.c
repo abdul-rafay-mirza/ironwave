@@ -96,7 +96,7 @@ extern struct android_app *GetAndroidApp(void);
 /* ------------------------------------------------------------------------- */
 /*  Types                                                                     */
 /* ------------------------------------------------------------------------- */
-typedef enum { ST_MENU, ST_PLAYING, ST_UPGRADE, ST_PAUSED, ST_GAMEOVER } GameState;
+typedef enum { ST_MENU, ST_PLAYING, ST_UPGRADE, ST_PAUSED, ST_GAMEOVER, ST_SETTINGS } GameState;
 typedef enum { EN_GRUNT, EN_RUNNER, EN_SPITTER, EN_SPLITTER, EN_BRUTE, EN_BOSS, EN_MINI, EN_TYPE_COUNT } EnemyType;
 typedef enum { WPN_PISTOL, WPN_SCATTER, WPN_SMG, WPN_RAIL, WPN_CANNON, WPN_COUNT } WeaponType;
 typedef enum {
@@ -281,6 +281,7 @@ static float upgradePickFlash = 0.0f;
 
 /* camera / screen fx */
 static Vector2 cameraTopLeft = { 480.0f, 332.0f };
+static Vector2 camDraw = { 480.0f, 332.0f };
 static Vector2 cameraFocus = { 800.0f, 512.0f };
 static float cameraShake = 0.0f;
 static float screenFlash = 0.0f;
@@ -339,6 +340,9 @@ static bool webTouchActive = false;
 static Rectangle uiStartBtn = { 0 };
 static Rectangle uiHowBtn = { 0 };
 static Rectangle uiQuitBtn = { 0 };
+#if defined(PLATFORM_ANDROID)
+static Rectangle uiSettingsBtn = { 0 };
+#endif
 static Rectangle uiBackBtn = { 0 };
 static Rectangle uiResumeBtn = { 0 };
 static Rectangle uiRestartBtn = { 0 };
@@ -347,6 +351,14 @@ static Rectangle uiRetryBtn = { 0 };
 static Rectangle uiGameOverMenuBtn = { 0 };
 static Rectangle uiCardRect[MAX_UPGRADE_CHOICES];
 static Rectangle uiFullscreenBtn = { 0 };
+/* Android settings screen controls */
+static Rectangle uiAimAutoBtn = { 0 };
+static Rectangle uiAimManualBtn = { 0 };
+static Rectangle uiSettingsBackBtn = { 0 };
+
+/* Android-only aim mode / settings state (desktop and web never enter ST_SETTINGS). */
+static int androidAimMode = 0; /* 0 = automatic aim, 1 = manual aim (touch anywhere to aim+fire) */
+static GameState settingsReturnState = ST_MENU;
 
 /* fullscreen handling */
 static bool fsConsumedEnter = false;
@@ -584,6 +596,8 @@ static Vector2 androidMousePos = { 640.0f, 360.0f };
 static int androidCanvasTouchId = -1;
 static int androidJoyId = -1;
 static int androidBtnTouchId[4] = { -1, -1, -1, -1 };
+static int androidAimId = -1;          /* manual-aim finger (native window position below) */
+static Vector2 androidAimPos = { 0.0f, 0.0f };
 static float androidMoveX = 0.0f, androidMoveY = 0.0f;
 static bool androidPulseDash = false;
 static bool androidPulsePickup = false;
@@ -668,9 +682,19 @@ static int AndroidHitButton(Vector2 p) {
     return -1;
 }
 
+/* Convert the active manual-aim finger position into world coordinates.
+ * Native touch -> virtual canvas (viewW x 360) -> world = cameraTopLeft + virtual. */
+static bool AndroidAimTouchWorld(Vector2 *outWorld) {
+    if (androidAimId < 0) return false;
+    Vector2 v = V2((androidAimPos.x - gameViewport.x) / gameViewScale,
+                   (androidAimPos.y - gameViewport.y) / gameViewScale);
+    if (outWorld) *outWorld = V2Add(cameraTopLeft, v);
+    return true;
+}
+
 /* Poll raylib's multi-touch state once per frame and translate it into:
- *  - while playing: an overlay joystick + 2x2 action pad (touches outside the
- *    controls are ignored; auto-aim/fire touch mode handles combat)
+ *  - while playing: an overlay joystick + 2x2 action pad; in manual aim mode
+ *    one extra finger anywhere outside the controls aims and fires
  *  - in menus/overlays: a synthetic mouse for the 640x360 UI content. */
 static void AndroidUpdateTouch(void) {
     int tc = GetTouchPointCount();
@@ -699,31 +723,44 @@ static void AndroidUpdateTouch(void) {
         for (int b = 0; b < 4; ++b) {
             if (androidBtnTouchId[b] >= 0 && !AndroidIdInList(androidBtnTouchId[b], ids, tc)) androidBtnTouchId[b] = -1;
         }
+        if (androidAimId >= 0 && !AndroidIdInList(androidAimId, ids, tc)) androidAimId = -1;
         for (int i = 0; i < tc; ++i) {
             int id = ids[i];
             Vector2 p = pos[i];
             bool isNew = !AndroidIdInList(id, androidPrevIds, androidPrevCount);
             if (id == androidJoyId) { AndroidUpdateJoystick(p); continue; }
+            if (id == androidAimId) { androidAimPos = p; continue; }
             bool onHeldButton = false;
             for (int b = 0; b < 4; ++b) if (androidBtnTouchId[b] == id) { onHeldButton = true; break; }
             if (onHeldButton || !isNew) continue;
-            if (androidJoyId < 0 && AndroidInJoystickZone(p)) {
-                androidJoyId = id;
-                AndroidUpdateJoystick(p);
+            if (AndroidInJoystickZone(p)) {
+                if (androidJoyId < 0) {
+                    androidJoyId = id;
+                    AndroidUpdateJoystick(p);
+                }
                 continue;
             }
             int btn = AndroidHitButton(p);
-            if (btn >= 0 && androidBtnTouchId[btn] < 0) {
-                androidBtnTouchId[btn] = id;
-                if (btn == 0) androidPulseSwap = true;
-                else if (btn == 1) androidPulsePickup = true;
-                else if (btn == 2) androidPulseDash = true;
-                else androidPulsePause = true;
+            if (btn >= 0) {
+                if (androidBtnTouchId[btn] < 0) {
+                    androidBtnTouchId[btn] = id;
+                    if (btn == 0) androidPulseSwap = true;
+                    else if (btn == 1) androidPulsePickup = true;
+                    else if (btn == 2) androidPulseDash = true;
+                    else androidPulsePause = true;
+                }
+                continue;
+            }
+            if (androidAimMode == 1 && androidAimId < 0) {
+                /* Manual aim: first new touch outside the controls aims + fires. */
+                androidAimId = id;
+                androidAimPos = p;
             }
         }
     } else {
         /* Menus / overlays: any touch drives the synthetic canvas mouse. */
         AndroidResetJoystick();
+        androidAimId = -1;
         for (int b = 0; b < 4; ++b) androidBtnTouchId[b] = -1;
         bool canvasStillDown = (androidCanvasTouchId >= 0 && AndroidIdInList(androidCanvasTouchId, ids, tc));
         if (androidCanvasTouchId >= 0 && !canvasStillDown) {
@@ -771,6 +808,40 @@ static void DrawAndroidTouchControls(void) {
     Color ink = RGB(20, 18, 28);
     Color cyan = RGB(78, 230, 211);
     Color baseFill = RGBA(12, 10, 20, 145);
+
+    /* --- manual aim feedback: dashed line from player to finger + reticle ring --- */
+    if (androidAimMode == 1 && androidAimId >= 0) {
+        Vector2 ps = { gameViewport.x + (player.pos.x - camDraw.x) * gameViewScale,
+                       gameViewport.y + (player.pos.y - camDraw.y) * gameViewScale };
+        Vector2 ap = androidAimPos;
+        float rr = fmaxf(34.0f, vh * 0.075f); /* large ring visible around a fingertip */
+        Vector2 d = V2Sub(ap, ps);
+        float len = V2Len(d);
+        if (len > 1.0f) {
+            Vector2 dir = V2Scale(d, 1.0f / len);
+            float dashLen = fmaxf(14.0f, vh * 0.024f);
+            float gapLen = dashLen * 0.65f;
+            float thick = fmaxf(3.0f, vh * 0.0045f);
+            float start = fmaxf(0.0f, vh * 0.03f);
+            float end = len - rr * 0.85f;
+            Color lineCol = RGBA(255, 188, 74, 155);
+            for (float t = start; t + 1.0f < end; t += dashLen + gapLen) {
+                float t2 = fminf(t + dashLen, end);
+                DrawLineEx(V2Add(ps, V2Scale(dir, t)), V2Add(ps, V2Scale(dir, t2)), thick, lineCol);
+            }
+        }
+        Color rc = RGBA(78, 230, 211, 235);
+        float tick = rr * 0.38f;
+        float lineT = fmaxf(3.0f, vh * 0.005f);
+        DrawRing(ap, rr * 0.82f, rr, 0.0f, 360.0f, 48, rc);
+        DrawCircleV(ap, fmaxf(3.0f, vh * 0.008f), rc);
+        DrawLineEx(V2(ap.x - rr - tick, ap.y), V2(ap.x - rr * 0.94f, ap.y), lineT, rc);
+        DrawLineEx(V2(ap.x + rr * 0.94f, ap.y), V2(ap.x + rr + tick, ap.y), lineT, rc);
+        DrawLineEx(V2(ap.x, ap.y - rr - tick), V2(ap.x, ap.y - rr * 0.94f), lineT, rc);
+        DrawLineEx(V2(ap.x, ap.y + rr * 0.94f), V2(ap.x, ap.y + rr + tick), lineT, rc);
+        /* translucent finger contact halo so the aim point reads under the thumb */
+        DrawRing(ap, rr * 1.02f, rr * 1.10f, 0.0f, 360.0f, 48, RGBA(78, 230, 211, 110));
+    }
 
     /* --- bottom-left: joystick, above the weapons HUD panel --- */
     float labelSize = fmaxf(12.0f, fminf(vh * 0.028f, 34.0f));
@@ -1157,6 +1228,53 @@ static void InitSavePath(void) {
     }
 #endif
     snprintf(saveFilePath, sizeof(saveFilePath), "%s", SAVE_FILE);
+}
+
+/* ------------------------------------------------------------------------- */
+/*  Android aim-mode settings persistence (ironwave_aim.cfg)                  */
+/* ------------------------------------------------------------------------- */
+#if defined(PLATFORM_ANDROID)
+static char aimConfigPath[1024] = "ironwave_aim.cfg";
+static void InitAimConfigPath(void) {
+    struct android_app *app = GetAndroidApp();
+    if (app && app->activity && app->activity->internalDataPath) {
+        snprintf(aimConfigPath, sizeof(aimConfigPath), "%s/ironwave_aim.cfg", app->activity->internalDataPath);
+    }
+}
+static void LoadAimMode(void) {
+    androidAimMode = 0;
+    FILE *f = fopen(aimConfigPath, "rb");
+    if (!f) {
+        TraceLog(LOG_INFO, "IRONWAVE: aim mode default auto");
+        return;
+    }
+    char buf[32];
+    memset(buf, 0, sizeof(buf));
+    size_t n = fread(buf, 1, sizeof(buf) - 1, f);
+    fclose(f);
+    if (n > 0 && strstr(buf, "manual")) androidAimMode = 1;
+    else if (n > 0 && strstr(buf, "auto")) androidAimMode = 0;
+    TraceLog(LOG_INFO, "IRONWAVE: aim mode loaded -> %s", androidAimMode ? "manual" : "auto");
+}
+static void SaveAimMode(void) {
+    FILE *f = fopen(aimConfigPath, "wb");
+    if (!f) {
+        TraceLog(LOG_WARNING, "IRONWAVE: failed to save aim mode to %s", aimConfigPath);
+        return;
+    }
+    fprintf(f, "%s\n", androidAimMode ? "manual" : "auto");
+    fclose(f);
+    TraceLog(LOG_INFO, "IRONWAVE: aim mode saved -> %s", androidAimMode ? "manual" : "auto");
+}
+#else
+static void LoadAimMode(void) { androidAimMode = 0; }
+static void SaveAimMode(void) { }
+#endif
+static void SetAimMode(int mode) {
+    mode = mode ? 1 : 0;
+    if (mode == androidAimMode) return;
+    androidAimMode = mode;
+    SaveAimMode();
 }
 
 #if defined(PLATFORM_WEB)
@@ -2906,20 +3024,37 @@ static void UpdatePlayer(float dt) {
     } else {
         bool autoAim = false;
         if (touchMode) {
-            /* Touch mode: auto-aim at the nearest enemy and auto-fire in range so the
-               game is comfortably playable with one thumb + a Dash button. */
-            Enemy *nearest = NULL;
-            float bestD2 = 1e30f;
-            for (int i = 0; i < MAX_ENEMIES; ++i) {
-                Enemy *e = &enemies[i];
-                if (!e->active) continue;
-                float d2 = Dist2(e->pos, player.pos);
-                if (d2 < bestD2) { bestD2 = d2; nearest = e; }
-            }
-            if (nearest) {
-                player.aimTarget = nearest->pos;
-                autoAim = true;
-                if (bestD2 < 330.0f * 330.0f) firing = true;
+#if defined(PLATFORM_ANDROID)
+            if (androidAimMode == 1) {
+                /* Manual aim: hold or drag anywhere outside the controls to aim + fire.
+                 * With no aim finger held we keep the last direction and stop firing. */
+                Vector2 aimWorld;
+                if (AndroidAimTouchWorld(&aimWorld)) {
+                    player.aimTarget = aimWorld;
+                    firing = true;
+                } else {
+                    player.aimTarget = V2Add(player.pos, V2Scale(V2FromAngle(player.aimAngle), 100.0f));
+                    firing = false;
+                }
+                autoAim = true; /* never fall back to stale mouse/movement aiming */
+            } else
+#endif
+            {
+                /* Touch mode: auto-aim at the nearest enemy and auto-fire in range so the
+                   game is comfortably playable with one thumb + a Dash button. */
+                Enemy *nearest = NULL;
+                float bestD2 = 1e30f;
+                for (int i = 0; i < MAX_ENEMIES; ++i) {
+                    Enemy *e = &enemies[i];
+                    if (!e->active) continue;
+                    float d2 = Dist2(e->pos, player.pos);
+                    if (d2 < bestD2) { bestD2 = d2; nearest = e; }
+                }
+                if (nearest) {
+                    player.aimTarget = nearest->pos;
+                    autoAim = true;
+                    if (bestD2 < 330.0f * 330.0f) firing = true;
+                }
             }
         }
         if (!autoAim) {
@@ -3142,6 +3277,9 @@ static void TogglePause(void) {
         ShowCursor();
         int idx = audioState.currentMusic;
         if (idx >= 0 && audioState.musicOk[idx]) PauseMusicStream(audioState.music[idx]);
+#if defined(PLATFORM_ANDROID)
+        TraceLog(LOG_INFO, "IRONWAVE: pause game");
+#endif
         PlaySfx(SFX_UI_CLICK, 1.0f);
     } else if (gameState == ST_PAUSED) {
         gameState = ST_PLAYING;
@@ -3149,6 +3287,9 @@ static void TogglePause(void) {
         HideCursor();
         int idx = audioState.currentMusic;
         if (idx >= 0 && audioState.musicOk[idx]) ResumeMusicStream(audioState.music[idx]);
+#if defined(PLATFORM_ANDROID)
+        TraceLog(LOG_INFO, "IRONWAVE: resume game");
+#endif
         PlaySfx(SFX_UI_CLICK, 1.1f);
     }
 }
@@ -3162,6 +3303,56 @@ static void RequestQuit(void) {
 #endif
 }
 
+/* ------------------------------------------------------------------------- */
+/*  Android Settings screen (aim mode)                                        */
+/* ------------------------------------------------------------------------- */
+static void OpenSettings(GameState from) {
+    settingsReturnState = (from == ST_PAUSED) ? ST_PAUSED : ST_MENU;
+    gameState = ST_SETTINGS;
+    stateTime = 0.0f;
+    menuHoverPrev = -1;
+    TraceLog(LOG_INFO, "IRONWAVE: settings open from %s", settingsReturnState == ST_PAUSED ? "pause" : "title");
+    PlaySfx(SFX_UI_CLICK, 1.05f);
+}
+
+static void CloseSettings(void) {
+    PlaySfx(SFX_UI_CLICK, 1.0f);
+    gameState = settingsReturnState;
+    stateTime = 0.0f;
+    menuHoverPrev = -1;
+    if (gameState == ST_MENU) {
+        menuPage = 0;
+        menuSelection = 2; /* keep highlight on SETTINGS */
+    }
+    TraceLog(LOG_INFO, "IRONWAVE: settings closed -> %s", gameState == ST_PAUSED ? "pause" : "title");
+}
+
+static void UpdateSettings(float dt) {
+    stateTime += dt;
+    if (IsKeyPressed(KEY_ESCAPE) || IsKeyPressed(KEY_BACK) || IsKeyPressed(KEY_BACKSPACE)) {
+        CloseSettings();
+        return;
+    }
+    bool click = InputMousePressed();
+    int hov = -1;
+    if (PointInRect(virtualMouse, uiAimAutoBtn)) hov = 0;
+    else if (PointInRect(virtualMouse, uiAimManualBtn)) hov = 1;
+    else if (PointInRect(virtualMouse, uiSettingsBackBtn)) hov = 2;
+    if (hov != menuHoverPrev && hov >= 0) PlaySfx(SFX_UI_HOVER, 1.0f + 0.06f * (float)hov);
+    menuHoverPrev = hov;
+    if (click) {
+        if (hov == 0) {
+            PlaySfx(SFX_UI_CLICK, 1.0f);
+            SetAimMode(0);
+        } else if (hov == 1) {
+            PlaySfx(SFX_UI_CLICK, 1.12f);
+            SetAimMode(1);
+        } else if (hov == 2) {
+            CloseSettings();
+        }
+    }
+}
+
 static void UpdateMenu(float dt) {
     stateTime += dt;
     if (menuPage == 0) {
@@ -3169,14 +3360,21 @@ static void UpdateMenu(float dt) {
         int hovMouse = -1;
         if (PointInRect(virtualMouse, uiStartBtn)) hovMouse = 0;
         else if (PointInRect(virtualMouse, uiHowBtn)) hovMouse = 1;
+#if defined(PLATFORM_ANDROID)
+        else if (PointInRect(virtualMouse, uiSettingsBtn)) hovMouse = 2;
+        else if (PointInRect(virtualMouse, uiQuitBtn)) hovMouse = 3;
+        int itemCount = 4;
+#else
         else if (PointInRect(virtualMouse, uiQuitBtn)) hovMouse = 2;
         else if (uiFullscreenBtn.width > 0.0f && PointInRect(virtualMouse, uiFullscreenBtn)) hovMouse = 3;
+        int itemCount = 3;
+#endif
 
         int oldSel = menuSelection;
-        if (IsKeyPressed(KEY_DOWN) || IsKeyPressed(KEY_S)) menuSelection = (menuSelection + 1) % 3;
-        else if (IsKeyPressed(KEY_UP) || IsKeyPressed(KEY_W)) menuSelection = (menuSelection + 2) % 3;
+        if (IsKeyPressed(KEY_DOWN) || IsKeyPressed(KEY_S)) menuSelection = (menuSelection + 1) % itemCount;
+        else if (IsKeyPressed(KEY_UP) || IsKeyPressed(KEY_W)) menuSelection = (menuSelection + itemCount - 1) % itemCount;
         Vector2 md = GetMouseDelta();
-        if (hovMouse >= 0 && hovMouse < 3 && (fabsf(md.x) > 0.5f || fabsf(md.y) > 0.5f)) menuSelection = hovMouse;
+        if (hovMouse >= 0 && hovMouse < itemCount && (fabsf(md.x) > 0.5f || fabsf(md.y) > 0.5f)) menuSelection = hovMouse;
         if (menuSelection != oldSel) PlaySfx(SFX_UI_HOVER, 1.0f + 0.06f * (float)menuSelection);
 
         bool enterPressed = !fsConsumedEnter && (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER));
@@ -3186,21 +3384,40 @@ static void UpdateMenu(float dt) {
         } else if (click && hovMouse == 1) {
             menuPage = 1;
             PlaySfx(SFX_UI_CLICK, 1.1f);
-        } else if (click && hovMouse == 2) {
+        }
+#if defined(PLATFORM_ANDROID)
+        else if (click && hovMouse == 2) {
+            OpenSettings(ST_MENU);
+        } else if (click && hovMouse == 3) {
             RequestQuit();
-        } else if (enterPressed) {
+        }
+#else
+        else if (click && hovMouse == 2) {
+            RequestQuit();
+        }
+#endif
+        else if (enterPressed) {
             if (menuSelection == 0) {
                 PlaySfx(SFX_UI_CLICK, 1.0f);
                 StartRun();
             } else if (menuSelection == 1) {
                 menuPage = 1;
                 PlaySfx(SFX_UI_CLICK, 1.1f);
+            }
+#if defined(PLATFORM_ANDROID)
+            else if (menuSelection == 2) {
+                OpenSettings(ST_MENU);
             } else {
                 RequestQuit();
             }
+#else
+            else {
+                RequestQuit();
+            }
+#endif
         }
         int soundSel = (click ? hovMouse : menuSelection);
-        if (soundSel != menuHoverPrev && soundSel >= 0 && soundSel < 3) PlaySfx(SFX_UI_HOVER, 1.0f + 0.06f * (float)soundSel);
+        if (soundSel != menuHoverPrev && soundSel >= 0 && soundSel < itemCount) PlaySfx(SFX_UI_HOVER, 1.0f + 0.06f * (float)soundSel);
         menuHoverPrev = soundSel;
     } else {
         if (IsKeyPressed(KEY_ESCAPE) || (!fsConsumedEnter && IsKeyPressed(KEY_ENTER)) || IsKeyPressed(KEY_BACKSPACE) ||
@@ -3250,7 +3467,11 @@ static void UpdatePaused(float dt) {
     if (PointInRect(virtualMouse, uiResumeBtn)) m = 1;
     else if (PointInRect(virtualMouse, uiRestartBtn)) m = 2;
     else if (PointInRect(virtualMouse, uiMenuBtn)) m = 3;
+#if defined(PLATFORM_ANDROID)
+    else if (PointInRect(virtualMouse, uiSettingsBtn)) m = 4;
+#else
     else if (uiFullscreenBtn.width > 0.0f && PointInRect(virtualMouse, uiFullscreenBtn)) m = 4;
+#endif
     if (m != menuHoverPrev && m != 0) PlaySfx(SFX_UI_HOVER, 1.0f);
     menuHoverPrev = m;
 
@@ -3268,6 +3489,11 @@ static void UpdatePaused(float dt) {
         audioState.currentMusic = -1;
         GoToMenu();
     }
+#if defined(PLATFORM_ANDROID)
+    else if (InputMousePressed() && m == 4) {
+        OpenSettings(ST_PAUSED);
+    }
+#endif
 }
 
 static void UpdateGameOver(float dt) {
@@ -3385,8 +3611,6 @@ static void UpdatePlaying(float dt) {
 /* ========================================================================= */
 /*  RENDERING — world                                                         */
 /* ========================================================================= */
-static Vector2 camDraw = { 480.0f, 332.0f };
-
 static inline Vector2 W2S(Vector2 world) { return (Vector2){ world.x - camDraw.x, world.y - camDraw.y }; }
 static inline bool OnScreen(Vector2 world, float margin) {
     Vector2 s = W2S(world);
@@ -4549,17 +4773,25 @@ static void DrawHud(void) {
 #if defined(PLATFORM_ANDROID)
         /* Android: centred just below the wave panel so touch controls, HUD
          * panels and the system gesture area never cover the hint. */
+        const char *hintText = webTouchActive
+            ? ((androidAimMode == 1) ? "JOYSTICK MOVE  //  HOLD ANYWHERE TO AIM + FIRE  //  DASH  //  GUN  //  SWAP"
+                                     : "JOYSTICK MOVE  //  AUTO-AIM FIRE  //  DASH  //  GUN  //  SWAP")
+            : "WASD MOVE  LMB FIRE  SPACE DASH  E TAKE GUN  Q SWAP";
         float hintCx = (float)viewW * 0.5f;
-        int hintW = (viewW >= 760) ? 360 : 320;
+        int hintW = TextWidthPx(hintText, 1) + 14;
+        if (hintW < 320) hintW = 320;
+        if (hintW > viewW - 16) hintW = viewW - 16;
         int hintY = 56;
+        DrawPanelBox((int)(hintCx - (float)hintW * 0.5f), hintY, hintW, 15, FadeC(C_PANEL, a * 0.92f), FadeC(C_BORDER, a), FadeC(C_AMBER, a));
+        DrawTextPxCentered(hintText, hintCx, (float)hintY + 4.0f, 1, FadeC(C_CREAM, a * 0.92f));
 #else
         float hintCx = 384.0f;
         int hintW = 320;
         int hintY = 338;
-#endif
         DrawPanelBox((int)(hintCx - (float)hintW * 0.5f), hintY, hintW, 15, FadeC(C_PANEL, a * 0.92f), FadeC(C_BORDER, a), FadeC(C_AMBER, a));
         if (webTouchActive) DrawTextPxCentered("JOYSTICK MOVE  //  AUTO-AIM FIRE  //  DASH  //  GUN  //  SWAP", hintCx, (float)hintY + 4.0f, 1, FadeC(C_CREAM, a * 0.92f));
         else DrawTextPxCentered("WASD MOVE  LMB FIRE  SPACE DASH  E TAKE GUN  Q SWAP", hintCx, (float)hintY + 4.0f, 1, FadeC(C_CREAM, a * 0.92f));
+#endif
     }
 
     /* ---- debug overlay (F3) ---- */
@@ -4908,6 +5140,39 @@ static void DrawPauseOverlay(void) {
     DrawTextPxCentered("SIMULATION FROZEN", 320.0f, 74.0f, 1, C_CYAN);
     DrawRectangle(128, 86, 384, 1, C_BORDER);
 
+    char line[128];
+    int mins = (int)(runTime / 60.0f), secs = (int)runTime % 60;
+    int drawn = 0;
+#if defined(PLATFORM_ANDROID)
+    uiResumeBtn = (Rectangle){ 240.0f, 92.0f, 160.0f, 22.0f };
+    uiSettingsBtn = (Rectangle){ 240.0f, 118.0f, 160.0f, 20.0f };
+    uiRestartBtn = (Rectangle){ 240.0f, 142.0f, 160.0f, 20.0f };
+    uiMenuBtn = (Rectangle){ 240.0f, 166.0f, 160.0f, 20.0f };
+    DrawButton(uiResumeBtn, "RESUME [ESC]", C_AMBER, true, PointInRect(virtualMouse, uiResumeBtn), 1);
+    DrawButton(uiSettingsBtn, "SETTINGS", C_CYAN, false, PointInRect(virtualMouse, uiSettingsBtn), 1);
+    DrawButton(uiRestartBtn, "RESTART RUN [R]", C_CYAN, false, PointInRect(virtualMouse, uiRestartBtn), 1);
+    DrawButton(uiMenuBtn, "QUIT TO MENU", C_RED, false, PointInRect(virtualMouse, uiMenuBtn), 1);
+    uiFullscreenBtn = (Rectangle){ 0 }; /* not relevant on Android */
+
+    snprintf(line, sizeof(line), "WAVE %02d  //  SCORE %07d  //  %d KILLS  //  %02d:%02d", wave, score, kills, mins, secs);
+    DrawTextPxCentered(line, 320.0f, 193.0f, 1, C_CREAM);
+    DrawRectangle(128, 205, 384, 1, C_BORDER);
+    DrawTextPx("CURRENT BUILD", 128.0f, 211.0f, 1, C_AMBER);
+    for (int i = 0; i < UP_COUNT; ++i) {
+        int lv = player.upgrade[i];
+        if (lv <= 0) continue;
+        int col = drawn & 1;
+        int row = drawn >> 1;
+        float x = col == 0 ? 128.0f : 328.0f;
+        float y = 223.0f + (float)row * 11.0f;
+        Color uc = UpgradeColor(i);
+        DrawTextPx(UPGRADES[i].name, x, y, 1, uc);
+        DrawTextPx(TextFormat("%d/%d", lv, UPGRADES[i].maxLevel), x + 116.0f, y, 1, C_CREAM);
+        drawn++;
+    }
+    if (drawn == 0) DrawTextPx("NO UPGRADES YET - CLEAR A WAVE TO PICK ONE.", 128.0f, 223.0f, 1, C_MUTED);
+    DrawTextPxCentered("TAP TO CHOOSE  //  M MUTE  //  SETTINGS OPENS AIM OPTIONS", 320.0f, 328.0f, 1, C_MUTED);
+#else
     uiResumeBtn = (Rectangle){ 240.0f, 94.0f, 160.0f, 24.0f };
     uiRestartBtn = (Rectangle){ 240.0f, 124.0f, 160.0f, 21.0f };
     uiMenuBtn = (Rectangle){ 240.0f, 151.0f, 160.0f, 21.0f };
@@ -4922,14 +5187,10 @@ static void DrawPauseOverlay(void) {
         DrawTextPxCentered("FULLSCREEN [F11]", 467.0f, 48.0f, 1, hfs ? C_INK : C_CYAN);
     }
 
-    char line[128];
-    int mins = (int)(runTime / 60.0f), secs = (int)runTime % 60;
     snprintf(line, sizeof(line), "WAVE %02d  //  SCORE %07d  //  %d KILLS  //  %02d:%02d", wave, score, kills, mins, secs);
     DrawTextPxCentered(line, 320.0f, 182.0f, 1, C_CREAM);
     DrawRectangle(128, 196, 384, 1, C_BORDER);
     DrawTextPx("CURRENT BUILD", 128.0f, 204.0f, 1, C_AMBER);
-
-    int drawn = 0;
     for (int i = 0; i < UP_COUNT; ++i) {
         int lv = player.upgrade[i];
         if (lv <= 0) continue;
@@ -4946,6 +5207,7 @@ static void DrawPauseOverlay(void) {
     if (drawn > 14) { /* 7 rows fit in the panel; 13 upgrades max so this is just a safety net */ }
 
     DrawTextPxCentered("ESC RESUME  R RESTART  M MUTE  F11 / SHIFT+ENTER FULLSCREEN", 320.0f, 328.0f, 1, C_MUTED);
+#endif
     EndUiSpace();
 }
 
@@ -4998,6 +5260,68 @@ static void DrawGameOverOverlay(void) {
     DrawTextPxCentered("IRONWAVE  //  RUN ENDED", 320.0f, 328.0f, 1, RGBA(140, 120, 130, 210));
     EndUiSpace();
     (void)fade;
+}
+
+/* ------------------------------------------------------------------------- */
+/*  Android settings overlay (aim mode)                                       */
+/* ------------------------------------------------------------------------- */
+static void DrawAimOptionCard(Rectangle r, const char *title, const char *desc, bool active, bool hovered, Color accent) {
+    Color fill = active ? RGBA(31, 28, 46, 250) : (hovered ? RGBA(26, 23, 38, 238) : RGBA(17, 15, 26, 230));
+    Color border = active ? accent : (hovered ? C_CREAM : C_BORDER);
+    DrawPanelBox((int)r.x, (int)r.y, (int)r.width, (int)r.height, fill, border, accent);
+    if (active) {
+        DrawRectOutline((int)r.x - 1, (int)r.y - 1, (int)r.width + 2, (int)r.height + 2, accent, 1);
+    }
+    DrawTextPxCentered(title, r.x + r.width * 0.5f, r.y + 13.0f, 2, active ? accent : C_CREAM);
+    /* selection indicator box (top-right) */
+    int ix = (int)(r.x + r.width - 27.0f), iy = (int)(r.y + 10.0f);
+    DrawRectOutline(ix, iy, 15, 15, active ? accent : C_BORDER, 1);
+    if (active) DrawRectangle(ix + 4, iy + 4, 7, 7, accent);
+    DrawWrappedTextPx(desc, r.x + 14.0f, r.y + 42.0f, (int)r.width - 28, active ? C_CREAM : C_MUTED, 11, 5);
+    int sy = (int)(r.y + r.height - 27.0f);
+    if (active) {
+        DrawRectangle((int)r.x + 8, sy, (int)r.width - 16, 19, FadeC(accent, 0.24f));
+        DrawRectOutline((int)r.x + 8, sy, (int)r.width - 16, 19, accent, 1);
+        DrawTextPxCentered("ACTIVE", r.x + r.width * 0.5f, (float)sy + 6.0f, 1, accent);
+    } else {
+        DrawTextPxCentered("TAP TO SELECT", r.x + r.width * 0.5f, (float)sy + 6.0f, 1, hovered ? C_CREAM : C_DIM);
+    }
+}
+
+static void DrawSettingsOverlay(void) {
+    DrawRectangle(0, 0, viewW, VH, RGBA(8, 7, 14, 216));
+    BeginUiSpace();
+    DrawPanelBox(60, 16, 520, 328, C_PANEL, C_BORDER, C_AMBER);
+    DrawTextPxCentered("SETTINGS", 321.0f, 25.0f, 2, C_INK);
+    DrawTextPxCentered("SETTINGS", 320.0f, 23.0f, 2, C_CREAM);
+    DrawTextPxCentered("CONTROL OPTIONS  //  AIMING MODE", 320.0f, 42.0f, 1, C_CYAN);
+    DrawRectangle(78, 53, 484, 1, C_BORDER);
+    DrawTextPx("AIMING", 82.0f, 61.0f, 1, C_AMBER);
+    DrawTextPxRight("CHOOSE HOW YOU AIM AND FIRE", 558.0f, 61.0f, 1, C_DIM);
+
+    uiAimAutoBtn = (Rectangle){ 84.0f, 74.0f, 226.0f, 146.0f };
+    uiAimManualBtn = (Rectangle){ 330.0f, 74.0f, 226.0f, 146.0f };
+    bool hoverAuto = PointInRect(virtualMouse, uiAimAutoBtn);
+    bool hoverManual = PointInRect(virtualMouse, uiAimManualBtn);
+    DrawAimOptionCard(uiAimAutoBtn, "AUTOMATIC AIM",
+        "JOYSTICK MOVES. THE GAME AIMS AND FIRES AT THE NEAREST ENEMY AUTOMATICALLY.",
+        androidAimMode == 0, hoverAuto, C_AMBER);
+    DrawAimOptionCard(uiAimManualBtn, "MANUAL AIM",
+        "HOLD OR DRAG ANYWHERE ON THE BATTLEFIELD TO AIM AND FIRE. LIFT YOUR FINGER TO STOP SHOOTING.",
+        androidAimMode == 1, hoverManual, C_CYAN);
+
+    char cur[64];
+    snprintf(cur, sizeof(cur), "ACTIVE MODE: %s", androidAimMode ? "MANUAL AIM" : "AUTOMATIC AIM");
+    DrawTextPxCentered(cur, 320.0f, 229.0f, 1, androidAimMode ? C_CYAN : C_AMBER);
+    DrawTextPxCentered("TAP AN OPTION TO SWITCH IMMEDIATELY  //  SAVED ON THIS DEVICE", 320.0f, 241.0f, 1, C_DIM);
+    uiSettingsBackBtn = (Rectangle){ 240.0f, 260.0f, 160.0f, 28.0f };
+    DrawButton(uiSettingsBackBtn, "BACK [ESC]", C_AMBER, true, PointInRect(virtualMouse, uiSettingsBackBtn), 1);
+    DrawTextPxCentered("RETURNS TO TITLE OR PAUSE  //  [ESC]", 320.0f, 297.0f, 1, C_MUTED);
+    DrawTextPxCentered(androidAimMode
+        ? "MANUAL: JOYSTICK MOVES  //  HOLD ANYWHERE TO AIM + FIRE"
+        : "AUTOMATIC: JOYSTICK MOVES  //  AUTO-AIM + FIRE IN RANGE",
+        320.0f, 316.0f, 1, RGBA(140, 132, 160, 220));
+    EndUiSpace();
 }
 
 /* ------------------------------------------------------------------------- */
@@ -5097,7 +5421,26 @@ static void DrawMainMenu(void) {
     DrawTextPxCentered("LAST STAND OF THE FOUNDRY", 320.0f, subY, 2, C_CYAN);
     DrawTextPxCentered("THE SWARM IS COMING. THE FORGE IS YOURS.", 320.0f, hasLogo ? 145.0f : 133.0f, 1, C_MUTED);
 
-    /* buttons */
+    /* buttons + lower info layout */
+    float recY, promptY, audioY;
+#if defined(PLATFORM_ANDROID)
+    /* Android: touch-friendly 4-button title stack (Start / How To / Settings / Quit) */
+    uiStartBtn = (Rectangle){ 226.0f, 154.0f, 188.0f, 27.0f };
+    uiHowBtn = (Rectangle){ 250.0f, 188.0f, 140.0f, 19.0f };
+    uiSettingsBtn = (Rectangle){ 250.0f, 211.0f, 140.0f, 19.0f };
+    uiQuitBtn = (Rectangle){ 270.0f, 234.0f, 100.0f, 18.0f };
+    bool hStart = (menuSelection == 0);
+    bool hHow = (menuSelection == 1);
+    bool hSet = (menuSelection == 2);
+    bool hQuit = (menuSelection == 3);
+    DrawButton(uiStartBtn, "START RUN", C_AMBER, true, hStart, 2);
+    DrawButton(uiHowBtn, "HOW TO PLAY", C_CYAN, false, hHow, 1);
+    DrawButton(uiSettingsBtn, "SETTINGS", C_CYAN, false, hSet, 1);
+    DrawButton(uiQuitBtn, "QUIT", C_RED, false, hQuit, 1);
+    recY = 256.0f;
+    promptY = 267.0f;
+    audioY = 279.0f;
+#else
     float startY = hasLogo ? 156.0f : 152.0f;
     float howY = hasLogo ? 192.0f : 193.0f;
     float quitY = hasLogo ? 218.0f : 220.0f;
@@ -5110,9 +5453,12 @@ static void DrawMainMenu(void) {
     DrawButton(uiStartBtn, "START RUN", C_AMBER, true, hStart, 2);
     DrawButton(uiHowBtn, "HOW TO PLAY", C_CYAN, false, hHow, 1);
     DrawButton(uiQuitBtn, "QUIT", C_RED, false, hQuit, 1);
+    recY = hasLogo ? 245.0f : 251.0f;
+    promptY = hasLogo ? 259.0f : 268.0f;
+    audioY = hasLogo ? 276.0f : 285.0f;
+#endif
 
     /* record + blinking prompt */
-    float recY = hasLogo ? 245.0f : 251.0f;
     if (saveData.highScore > 0) {
         char rec[96];
         snprintf(rec, sizeof(rec), "BEST SCORE %07d   //   BEST WAVE %02d", saveData.highScore, saveData.bestWave);
@@ -5121,7 +5467,7 @@ static void DrawMainMenu(void) {
         DrawTextPxCentered("NO RECORDS YET - FORGE THE FIRST ONE", 320.0f, recY, 1, C_MUTED);
     }
     float blink = 0.45f + 0.55f * (0.5f + 0.5f * sinf(globalTime * 4.0f));
-    DrawTextPxCentered("UP / DOWN CHOOSE  //  ENTER CONFIRM  //  OR CLICK", 320.0f, hasLogo ? 259.0f : 268.0f, 1, FadeC(C_AMBER, blink));
+    DrawTextPxCentered("UP / DOWN CHOOSE  //  ENTER CONFIRM  //  OR CLICK", 320.0f, promptY, 1, FadeC(C_AMBER, blink));
 
     /* audio status line (visible feedback for M mute / missing device) */
     {
@@ -5140,11 +5486,20 @@ static void DrawMainMenu(void) {
             snprintf(audioLine, sizeof(audioLine), "AUDIO: ON [M]");
             ac = C_GREEN;
         }
-        DrawTextPxCentered(audioLine, 320.0f, hasLogo ? 276.0f : 285.0f, 1, ac);
+        DrawTextPxCentered(audioLine, 320.0f, audioY, 1, ac);
     }
 
     /* footer control strip */
     DrawPanelBox(24, 312, 592, 34, RGBA(13, 12, 22, 225), C_BORDER, C_AMBER);
+#if defined(PLATFORM_ANDROID)
+    uiFullscreenBtn = (Rectangle){ 0 };
+    {
+        char modeLine[128];
+        snprintf(modeLine, sizeof(modeLine), "AIM MODE: %s  //  CHANGE IN SETTINGS", androidAimMode ? "MANUAL" : "AUTOMATIC");
+        DrawTextPxCentered(modeLine, 320.0f, 318.0f, 1, androidAimMode ? C_CYAN : C_CREAM);
+        DrawTextPxCentered("PAUSE TO OPEN SETTINGS ANYTIME  //  JOYSTICK + BUTTONS ON TOUCH", 320.0f, 332.0f, 1, C_DIM);
+    }
+#else
     DrawTextPxCentered("WASD MOVE  //  MOUSE AIM + FIRE  //  SPACE DASH  //  E TAKE GUN  //  Q SWAP", 320.0f, 318.0f, 1, C_CREAM);
     DrawTextPx("ESC PAUSE // M MUTE // F11 / SHIFT+ENTER FULLSCREEN", 34.0f, 332.0f, 1, C_DIM);
     DrawTextPx("C + RAYLIB V1.0", 352.0f, 332.0f, 1, C_DIM);
@@ -5155,6 +5510,7 @@ static void DrawMainMenu(void) {
         DrawRectOutline((int)uiFullscreenBtn.x, (int)uiFullscreenBtn.y, (int)uiFullscreenBtn.width, (int)uiFullscreenBtn.height, hfs ? C_CREAM : C_BORDER, 1);
         DrawTextPxCentered("FULLSCREEN [F11]", 551.0f, 332.0f, 1, hfs ? C_INK : C_CYAN);
     }
+#endif
 }
 
 static void DrawHowToEnemy(EnemyType type, Vector2 center, float size) {
@@ -5299,6 +5655,14 @@ static void DrawGame(void) {
         DrawMenu();
         return;
     }
+#if defined(PLATFORM_ANDROID)
+    if (gameState == ST_SETTINGS && settingsReturnState == ST_MENU) {
+        /* Opened from the title: keep the animated menu backdrop behind settings. */
+        DrawMenuBackdrop();
+        DrawSettingsOverlay();
+        return;
+    }
+#endif
 
     float shake = cameraShake;
     float shx = sinf(globalTime * 137.0f) * shake * 0.9f + sinf(globalTime * 71.0f) * shake * 0.35f;
@@ -5329,6 +5693,7 @@ static void DrawGame(void) {
     if (gameState == ST_UPGRADE) DrawUpgradeOverlay();
     else if (gameState == ST_PAUSED) DrawPauseOverlay();
     else if (gameState == ST_GAMEOVER) DrawGameOverOverlay();
+    else if (gameState == ST_SETTINGS) DrawSettingsOverlay();
 }
 
 
@@ -5430,6 +5795,12 @@ static void GameFrame(void) {
             UpdateFx(dt);
             UpdateGameCamera(dt, false);
             break;
+        case ST_SETTINGS:
+            UpdateSettings(dt);
+#if defined(PLATFORM_ANDROID)
+            UpdateGameCamera(dt, false); /* keep camera clamped if the canvas resized */
+#endif
+            break;
     }
 
     WebNotifyState(gameState);
@@ -5478,6 +5849,10 @@ int main(void) {
 
     InitAudioDevice();
     InitSavePath();
+#if defined(PLATFORM_ANDROID)
+    InitAimConfigPath();
+#endif
+    LoadAimMode();
     LoadSave();
     LoadAssets();
     AudioInit();

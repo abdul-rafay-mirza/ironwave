@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 # Runtime smoke test for the native Android APK, run inside the CI emulator
-# (reactivecircus/android-emulator-runner). Captures screenshots + logcat into
-# emulator-out/ and fails if the process dies, crashes, misses assets, or the
-# game does not fill the display natively.
+# (reactivecircus/android-emulator-runner). Covers:
+#   - fullscreen surface + edge-to-edge adaptive canvas
+#   - Settings screen from title: switch Automatic -> Manual, Back, relaunch
+#     (persistence via ironwave_aim.cfg), manual aim drag/fire, pause -> Settings
+#     -> switch back to Automatic -> Back -> Resume (auto-aim/fire resumes).
+# Captures screenshots + logcat into emulator-out/ and fails on regressions.
 #
 # Fullscreen layout (Android, src/main.c):
 #   InitWindow(0, 0) -> surface = full display resolution.
@@ -55,6 +58,21 @@ for label in ("Wait", "Close app", "OK", "Dismiss"):
   esac
 }
 
+wait_for_game() {
+  for _ in $(seq 1 45); do
+    if adb logcat -d 2>/dev/null | grep -q 'IRONWAVE: flags'; then return 0; fi
+    sleep 1
+  done
+  return 1
+}
+
+tap_phys() {
+  # swipe with identical endpoints holds the press ~150ms so a 60fps frame sees it
+  adb shell input swipe "$1" "$2" "$1" "$2" "${3:-150}" >/dev/null 2>&1 || true
+}
+
+log_has() { adb logcat -d 2>/dev/null | grep -q "$1"; }
+
 echo "==> Waiting for emulator"
 adb wait-for-device
 for _ in $(seq 1 90); do
@@ -96,13 +114,8 @@ adb logcat -c || true
 echo "==> Launching $ACTIVITY"
 adb shell am start -W -n "$ACTIVITY" > "$OUT/launch.log" 2>&1 || true
 cat "$OUT/launch.log"
-
-# Wait until the game has logged its init lines (up to 45s), then let it render.
 READY=0
-for _ in $(seq 1 45); do
-  if adb logcat -d 2>/dev/null | grep -q 'IRONWAVE: flags'; then READY=1; break; fi
-  sleep 1
-done
+if wait_for_game; then READY=1; fi
 echo "game_initialized=$READY" | tee "$OUT/initialized.txt"
 sleep 3
 dismiss_system_dialog
@@ -128,8 +141,12 @@ DISP_B="${WM_SIZE#*x}"
 if [ "$DISP_A" -ge "$DISP_B" ]; then DISPW="$DISP_A"; DISPH="$DISP_B"; else DISPW="$DISP_B"; DISPH="$DISP_A"; fi
 echo "Physical display (landscape): ${DISPW}x${DISPH}"
 
-# Emit physical coordinates / geometry for the fullscreen layout.
-read -r VP_X VP_Y VP_W VP_H VIEW_W SCALE MENU_SX MENU_SY JOY_X JOY_Y JOY_R JOY_X2 DASH_X DASH_Y < <(
+# Emit physical coordinates for all UI / touch targets.
+read -r VP_X VP_Y VP_W VP_H VIEW_W SCALE \
+  START_X START_Y SET_T_X SET_T_Y \
+  AUTO_X AUTO_Y MANUAL_X MANUAL_Y BACK_X BACK_Y \
+  PAUSE_X PAUSE_Y P_SETTINGS_X P_SETTINGS_Y P_RESUME_X P_RESUME_Y \
+  AIM1_X1 AIM1_Y1 AIM1_X2 AIM1_Y2 AIM2_X1 AIM2_Y1 AIM2_X2 AIM2_Y2 < <(
   python3 - "$DISPW" "$DISPH" <<'PY'
 import sys
 w, h = map(float, sys.argv[1:3])
@@ -138,99 +155,192 @@ scale = min(w / view_w, h / 360.0)
 vp_w, vp_h = view_w * scale, 360.0 * scale
 vp_x, vp_y = (w - vp_w) / 2.0, (h - vp_h) / 2.0
 ui_off = (view_w - 640.0) / 2.0
-# START RUN centre in 640x360 layout: (320, 171) -> centred on wide canvas
-menu_sx = vp_x + (320.0 + ui_off) * scale
-menu_sy = vp_y + 171.0 * scale
-joy_x, joy_y = vp_x + vp_w * 0.16, vp_y + vp_h * 0.69
-joy_r = vp_h * 0.115
-joy_x2 = joy_x + joy_r * 0.65
+def mp(x, y):
+    return vp_x + (x + ui_off) * scale, vp_y + y * scale
+def gp(fx, fy):
+    return vp_x + fx * vp_w, vp_y + fy * vp_h
+start = mp(320, 154 + 27 / 2.0)            # Android title START RUN centre
+settings_title = mp(320, 211 + 19 / 2.0)   # Android title SETTINGS centre
+set_manual = mp(330 + 113, 74 + 73)        # settings MANUAL AIM card centre
+set_auto = mp(84 + 113, 74 + 73)           # settings AUTOMATIC AIM card centre
+set_back = mp(320, 260 + 14)               # settings BACK centre
+p_resume = mp(320, 92 + 11)                # pause RESUME centre
+p_settings = mp(320, 118 + 10)             # pause SETTINGS centre
 btn = vp_h * 0.175
 gap = vp_h * 0.02
-grid_w = btn * 2.0 + gap
-dash_x = vp_x + vp_w * 0.975 - grid_w + btn * 0.5
-dash_y = vp_y + vp_h * 0.78 - btn * 0.5
-vals = [vp_x, vp_y, vp_w, vp_h, view_w, scale, menu_sx, menu_sy, joy_x, joy_y, joy_r, joy_x2, dash_x, dash_y]
+right = vp_x + vp_w * 0.975
+bottom = vp_y + vp_h * 0.78
+pause_btn = (right - btn * 0.5, bottom - btn * 0.5)  # II button (bottom-right)
+aim1a, aim1b = gp(0.68, 0.35), gp(0.32, 0.35)        # open area sweep left
+aim2a, aim2b = gp(0.32, 0.35), gp(0.70, 0.52)        # open area sweep down-right
+vals = [vp_x, vp_y, vp_w, vp_h, view_w, scale,
+        *start, *settings_title, *set_auto, *set_manual, *set_back,
+        *pause_btn, *p_settings, *p_resume,
+        *aim1a, *aim1b, *aim2a, *aim2b]
 print(" ".join(str(int(round(v))) for v in vals))
 PY
 )
-echo "viewport=(${VP_X},${VP_Y}) ${VP_W}x${VP_H} viewW=${VIEW_W} scale=${SCALE} start=(${MENU_SX},${MENU_SY}) joystick=(${JOY_X},${JOY_Y}) r=${JOY_R} dash=(${DASH_X},${DASH_Y})"
+echo "viewport=(${VP_X},${VP_Y}) ${VP_W}x${VP_H} viewW=${VIEW_W} scale=${SCALE}"
+echo "start=(${START_X},${START_Y}) titleSettings=(${SET_T_X},${SET_T_Y}) auto=(${AUTO_X},${AUTO_Y}) manual=(${MANUAL_X},${MANUAL_Y}) back=(${BACK_X},${BACK_Y})"
+echo "pauseBtn=(${PAUSE_X},${PAUSE_Y}) pauseSettings=(${P_SETTINGS_X},${P_SETTINGS_Y}) resume=(${P_RESUME_X},${P_RESUME_Y})"
 
-# Tap START RUN; retry a few times in case the first touch lands before the
-# first menu frame / animation settles.
-tap_start() {
-  # swipe with identical endpoints holds the press ~150ms so a 60fps frame sees it
-  adb shell input swipe "$MENU_SX" "$MENU_SY" "$MENU_SX" "$MENU_SY" 150 >/dev/null 2>&1 || true
-}
-for attempt in 1 2 3; do
-  echo "==> Tapping START RUN at physical ($MENU_SX, $MENU_SY) [attempt $attempt]"
-  tap_start
-  sleep 3
-  if adb logcat -d 2>/dev/null | grep -q 'IRONWAVE: wave 1 start'; then
-    echo "==> Run started"
-    break
-  fi
+# ---------------------------------------------------------------------------
+# 1. Title -> Settings -> MANUAL AIM -> Back (saves config)
+# ---------------------------------------------------------------------------
+for _ in 1 2 3; do
+  tap_phys "$SET_T_X" "$SET_T_Y"
+  sleep 1
+  if log_has 'IRONWAVE: settings open from title'; then break; fi
 done
-sleep 4
-adb exec-out screencap -p > "$OUT/gameplay.png" || true
-
-# Hold the joystick to the right for ~1.8s and capture mid-drag.
-echo "==> Holding joystick from ($JOY_X, $JOY_Y) to ($JOY_X2, $JOY_Y)"
-adb shell input swipe "$JOY_X" "$JOY_Y" "$JOY_X2" "$JOY_Y" 1800 >/dev/null 2>&1 &
-SWIPE_PID=$!
 sleep 1
-adb exec-out screencap -p > "$OUT/moving.png" || true
-wait "$SWIPE_PID" 2>/dev/null || true
+adb exec-out screencap -p > "$OUT/settings-auto.png" || true
+
+for _ in 1 2 3; do
+  tap_phys "$MANUAL_X" "$MANUAL_Y"
+  sleep 1
+  if log_has 'IRONWAVE: aim mode saved -> manual'; then break; fi
+done
 sleep 1
+adb exec-out screencap -p > "$OUT/settings-manual.png" || true
 
-# Tap DASH (bottom-left action button) and capture gameplay after combat.
-echo "==> Tapping DASH at physical ($DASH_X, $DASH_Y)"
-adb shell input swipe "$DASH_X" "$DASH_Y" "$DASH_X" "$DASH_Y" 150 >/dev/null 2>&1 || true
-sleep 4
-adb exec-out screencap -p > "$OUT/gameplay2.png" || true
+for _ in 1 2 3; do
+  tap_phys "$BACK_X" "$BACK_Y"
+  sleep 1
+  if log_has 'IRONWAVE: settings closed -> title'; then break; fi
+done
+sleep 1
+adb exec-out screencap -p > "$OUT/title-manual.png" || true
 
+# ---------------------------------------------------------------------------
+# 2. Persistence across relaunch: force-stop + start, expect manual loaded
+# ---------------------------------------------------------------------------
+adb logcat -d > "$OUT/logcat-phase1.txt" || true
+adb shell am force-stop "$APP_ID" >/dev/null 2>&1 || true
+sleep 1
+adb logcat -c || true
+echo "==> Relaunching to verify aim mode persistence"
+adb shell am start -W -n "$ACTIVITY" > "$OUT/launch2.log" 2>&1 || true
+cat "$OUT/launch2.log"
+READY2=0
+if wait_for_game; then READY2=1; fi
+echo "game_relaunched=$READY2" | tee "$OUT/relaunched.txt"
+sleep 3
+dismiss_system_dialog
+sleep 1
 PID2="$(adb shell pidof "$APP_ID" 2>/dev/null | tr -d '\r' | head -n 1)"
-echo "pid after gameplay=$PID2" | tee "$OUT/pid-after.txt"
-adb logcat -d > "$OUT/logcat.txt" || true
+echo "pid after relaunch=$PID2" | tee "$OUT/pid-relaunch.txt"
+adb exec-out screencap -p > "$OUT/title-after-relaunch.png" || true
+
+# ---------------------------------------------------------------------------
+# 3. Start run in MANUAL mode -> hold/drag to aim + fire
+# ---------------------------------------------------------------------------
+for _ in 1 2 3; do
+  tap_phys "$START_X" "$START_Y"
+  sleep 2
+  if log_has 'IRONWAVE: wave 1 start'; then break; fi
+done
+sleep 3
+adb exec-out screencap -p > "$OUT/gameplay-manual.png" || true
+
+echo "==> Manual aim sweep 1: ($AIM1_X1,$AIM1_Y1) -> ($AIM1_X2,$AIM1_Y2)"
+adb shell input swipe "$AIM1_X1" "$AIM1_Y1" "$AIM1_X2" "$AIM1_Y2" 2600 >/dev/null 2>&1 &
+SWEEP_PID=$!
+sleep 1.2
+adb exec-out screencap -p > "$OUT/manual-play.png" || true
+wait "$SWEEP_PID" 2>/dev/null || true
+sleep 0.4
+echo "==> Manual aim sweep 2: ($AIM2_X1,$AIM2_Y1) -> ($AIM2_X2,$AIM2_Y2)"
+adb shell input swipe "$AIM2_X1" "$AIM2_Y1" "$AIM2_X2" "$AIM2_Y2" 2600 >/dev/null 2>&1 &
+SWEEP_PID=$!
+sleep 1.2
+adb exec-out screencap -p > "$OUT/manual-play2.png" || true
+wait "$SWEEP_PID" 2>/dev/null || true
+sleep 1
+adb exec-out screencap -p > "$OUT/manual-after.png" || true
+
+# ---------------------------------------------------------------------------
+# 4. Pause (II) -> Settings -> AUTOMATIC AIM -> Back -> Resume
+# ---------------------------------------------------------------------------
+for _ in 1 2 3; do
+  tap_phys "$PAUSE_X" "$PAUSE_Y"
+  sleep 1.2
+  if log_has 'IRONWAVE: pause game'; then break; fi
+done
+sleep 0.6
+adb exec-out screencap -p > "$OUT/paused.png" || true
+
+for _ in 1 2 3; do
+  tap_phys "$P_SETTINGS_X" "$P_SETTINGS_Y"
+  sleep 1
+  if log_has 'IRONWAVE: settings open from pause'; then break; fi
+done
+sleep 1
+adb exec-out screencap -p > "$OUT/pause-settings.png" || true
+
+for _ in 1 2 3; do
+  tap_phys "$AUTO_X" "$AUTO_Y"
+  sleep 1
+  if log_has 'IRONWAVE: aim mode saved -> auto'; then break; fi
+done
+sleep 1
+adb exec-out screencap -p > "$OUT/pause-settings-auto.png" || true
+
+for _ in 1 2 3; do
+  tap_phys "$BACK_X" "$BACK_Y"
+  sleep 1
+  if log_has 'IRONWAVE: settings closed -> pause'; then break; fi
+done
+sleep 0.8
+adb exec-out screencap -p > "$OUT/pause-after-settings.png" || true
+
+for _ in 1 2 3; do
+  tap_phys "$P_RESUME_X" "$P_RESUME_Y"
+  sleep 1.2
+  if log_has 'IRONWAVE: resume game'; then break; fi
+done
+sleep 6
+adb exec-out screencap -p > "$OUT/auto-play.png" || true
+
+PID3="$(adb shell pidof "$APP_ID" 2>/dev/null | tr -d '\r' | head -n 1)"
+echo "pid after gameplay=$PID3" | tee "$OUT/pid-after.txt"
+adb logcat -d > "$OUT/logcat-phase2.txt" || true
+cat "$OUT/logcat-phase1.txt" "$OUT/logcat-phase2.txt" > "$OUT/logcat.txt" 2>/dev/null || true
 grep -i -E 'raylib|IRONWAVE|AndroidRuntime|FATAL|libc' "$OUT/logcat.txt" > "$OUT/logcat-filtered.txt" || true
-tail -n 80 "$OUT/logcat-filtered.txt" || true
+tail -n 60 "$OUT/logcat-filtered.txt" || true
+# Optional: config file check via run-as (works only on debuggable builds).
+adb shell run-as "$APP_ID" cat files/ironwave_aim.cfg > "$OUT/aim-config.txt" 2> "$OUT/aim-config.err" || true
 
 STATUS=0
-if [ "$READY" -ne 1 ]; then
-  echo "==> Game init log not observed"
-  STATUS=1
-fi
-if [ -z "$PID2" ]; then
-  echo "==> Process died during gameplay"
-  STATUS=1
-fi
+check_contains() { # file pattern label
+  if grep -q "$2" "$1"; then echo "$3=1"; else echo "==> MISSING $3 (pattern: $2)"; STATUS=1; fi
+}
+if [ "$READY" -ne 1 ] || [ "$READY2" -ne 1 ]; then echo "==> Game init logs not observed"; STATUS=1; fi
+if [ -z "$PID3" ]; then echo "==> Process died during gameplay"; STATUS=1; fi
 if grep -q -E 'FATAL EXCEPTION|Fatal signal|AndroidRuntime: FATAL' "$OUT/logcat.txt"; then
-  echo "==> Crash signature found in logcat"
-  STATUS=1
+  echo "==> Crash signature found in logcat"; STATUS=1
 fi
 if ! grep -q 'IRONWAVE: audio init' "$OUT/logcat.txt"; then
   echo "WARNING: expected 'IRONWAVE: audio init' log line not found"
 fi
-STARTED=0
-if grep -q 'IRONWAVE: wave 1 start' "$OUT/logcat.txt"; then STARTED=1; fi
-echo "gameplay_started=$STARTED" | tee "$OUT/gameplay-started.txt"
-if [ "$STARTED" -ne 1 ]; then
-  echo "==> START RUN tap did not start a run (see screenshots/coordinates)"
-  STATUS=1
-fi
-if grep -q 'IRONWAVE: missing asset' "$OUT/logcat.txt"; then
-  echo "==> Missing asset warning in logcat"
-  STATUS=1
-fi
-if grep -q 'FILEIO: \[assets/[^]]*\] Failed to open' "$OUT/logcat.txt"; then
-  echo "==> raylib failed to open an asset"
-  STATUS=1
-fi
+if grep -q 'IRONWAVE: missing asset' "$OUT/logcat.txt"; then echo "==> Missing asset warning"; STATUS=1; fi
+if grep -q 'FILEIO: \[assets/[^]]*\] Failed to open' "$OUT/logcat.txt"; then echo "==> raylib failed to open an asset"; STATUS=1; fi
+check_contains "$OUT/logcat-phase1.txt" 'IRONWAVE: aim mode default auto' 'default_auto'
+check_contains "$OUT/logcat-phase1.txt" 'IRONWAVE: settings open from title' 'settings_from_title'
+check_contains "$OUT/logcat-phase1.txt" 'IRONWAVE: aim mode saved -> manual' 'saved_manual'
+check_contains "$OUT/logcat-phase1.txt" 'IRONWAVE: settings closed -> title' 'settings_back_title'
+check_contains "$OUT/logcat-phase2.txt" 'IRONWAVE: aim mode loaded -> manual' 'persisted_manual'
+check_contains "$OUT/logcat-phase2.txt" 'IRONWAVE: wave 1 start' 'gameplay_started'
+check_contains "$OUT/logcat-phase2.txt" 'IRONWAVE: pause game' 'paused'
+check_contains "$OUT/logcat-phase2.txt" 'IRONWAVE: settings open from pause' 'settings_from_pause'
+check_contains "$OUT/logcat-phase2.txt" 'IRONWAVE: aim mode saved -> auto' 'saved_auto'
+check_contains "$OUT/logcat-phase2.txt" 'IRONWAVE: settings closed -> pause' 'settings_back_pause'
+check_contains "$OUT/logcat-phase2.txt" 'IRONWAVE: resume game' 'resumed'
 # Verify raylib created a full-display-resolution surface (no 16:9 letterbox).
-if grep -q "Screen size:.*${DISPW} x ${DISPH}" "$OUT/logcat.txt"; then
+if grep -q "Screen size:.*${DISPW} x ${DISPH}" "$OUT/logcat-phase2.txt"; then
   echo "fullscreen_surface=1 (${DISPW}x${DISPH})" | tee "$OUT/fullscreen.txt"
 else
   echo "==> raylib screen size does not match display ${DISPW}x${DISPH}"
-  grep -E "Screen size|Render size|Upscaling|Downscaling" "$OUT/logcat.txt" | tail -n 10
+  grep -E "Screen size|Render size|Upscaling|Downscaling" "$OUT/logcat-phase2.txt" | tail -n 10
   STATUS=1
 fi
 echo "==> Smoke test finished (status=$STATUS)"
