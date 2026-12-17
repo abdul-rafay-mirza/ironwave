@@ -303,7 +303,7 @@ AIM_TGT_X="$((PLAYER_SX + 160))"
 AIM_TGT_Y="$PLAYER_SY"
 AIM_SRC="fallback"
 if python3 -c "import PIL" 2>/dev/null; then
-  for _ in 1 2 3 4; do
+  for _ in 1 2 3 4 5 6 7 8; do
     adb exec-out screencap -p > "$OUT/pre-aim.png" || true
     DET="$(python3 - "$OUT/pre-aim.png" "$VP_X" "$VP_Y" "$VP_W" "$VP_H" <<'PY'
 import sys
@@ -325,8 +325,9 @@ for y in range(y0, y1, 2):
         if x > vx + vw * 0.79 and y > vy + vh * 0.38: continue   # action pad
         if (x - pcx) ** 2 + (y - pcy) ** 2 < (vh * 0.06) ** 2: continue  # player sprite
         r, g, b = px[x, y]
-        # Grunt/wave-1 enemy palette (red/orange body); excludes crate label text and amber UI.
-        if r >= 180 and g <= 125 and r - g >= 80 and r - b >= 60:
+        # Grunt/wave-1 enemy palette (red/orange body, g>=62 excludes the BOOM
+        # LOBBER crate's red button g=56; excludes amber UI / labels).
+        if r >= 180 and 62 <= g <= 125 and r - g >= 80 and r - b >= 60:
             pts.append((x, y))
 clusters = []
 for x, y in pts:
@@ -340,7 +341,7 @@ for x, y in pts:
         clusters.append([x, y, 1])
 clusters.sort(key=lambda c: c[2], reverse=True)
 for c in clusters:
-    if c[2] >= 8:
+    if c[2] >= 40:
         print(int(round(c[0] / c[2])), int(round(c[1] / c[2])))
         break
 PY
@@ -351,9 +352,12 @@ PY
       echo "==> Detected enemy direction target: ($AIM_TGT_X, $AIM_TGT_Y)"
       break
     fi
-    sleep 0.25
+    sleep 0.3
   done
 fi
+# Clean idle dual-stick capture right before touching the AIM stick.
+adb exec-out screencap -p > "$OUT/manual-idle.png" || true
+cp -f "$OUT/manual-idle.png" "$OUT/gameplay-manual.png" 2>/dev/null || true
 # Push the right AIM joystick from its centre toward the enemy direction.
 read -r AIM_START_X AIM_START_Y AIM_END_X AIM_END_Y < <(
   python3 - "$AIM_TGT_X" "$AIM_TGT_Y" "$PLAYER_SX" "$PLAYER_SY" "$AIM_CX" "$AIM_CY" "$AIM_R" <<'PY'
