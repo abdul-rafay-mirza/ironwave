@@ -67,7 +67,7 @@ which resolves to APK entry `assets/assets/logo.png`.
     aims and fires at the nearest enemy in range (mouse crosshair hidden, subtle
     amber target ring around the locked enemy, first-run hint shows AUTO-AIM).
   - `MANUAL AIM`: Android — **dual joysticks**: left MOVE joystick (unchanged)
-    + upper-right cyan **AIM joystick**; push the right stick to aim and fire
+    + right-side cyan **AIM joystick** directly above the action pad; push the right stick to aim and fire
     continuously, release/centre to stop firing and keep last aim angle. Native
     desktop default — mouse aims, hold left click to fire (crosshair shown).
 - **Android dual-stick layout** (`AndroidComputeControls`, window coords relative

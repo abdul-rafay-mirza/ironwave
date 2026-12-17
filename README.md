@@ -76,7 +76,7 @@ synthesized 3-track synthwave soundtrack plus 23 sound effects made with numpy.
   <tr>
     <td width="50%" align="center">
       <img src="docs/screenshots/android.png" alt="IRONWAVE native Android build in Manual Aim mode showing the aim line and reticle while the player fires"><br>
-      <sub><b>Native Android — dual-stick Manual Aim</b> — fullscreen C + raylib on OpenGL ES; left stick moves, upper-right AIM stick aims &amp; fires, controls stay clear of the HUD/minimap</sub>
+      <sub><b>Native Android — dual-stick Manual Aim</b> — fullscreen C + raylib on OpenGL ES; left stick moves, right-side AIM stick (above the action buttons) aims &amp; fires, controls stay clear of the HUD/minimap</sub>
     </td>
     <td width="50%" align="center">
       <img src="docs/screenshots/android-settings.png" alt="IRONWAVE Android Settings screen with Automatic Aim and Manual Aim options"><br>
@@ -102,7 +102,7 @@ synthesized 3-track synthwave soundtrack plus 23 sound effects made with numpy.
 | Platform | Download / play | How to run |
 |---|---|---|
 | 🌐 **Browser** | [**Play in browser**](https://abdul-rafay-mirza.github.io/ironwave/play/) | No install. Mouse + keyboard on desktop/laptop; touch joystick + buttons on phones/tablets (controls appear only on touch devices). |
-| 🤖 **Android 7.0+** | [**IRONWAVE-android.apk**](https://github.com/abdul-rafay-mirza/ironwave/releases/latest) | Download the APK, allow **Install unknown apps** when prompted, install and open **IRONWAVE**. True native C + raylib build (Android NDK, arm64-v8a + x86_64) running on OpenGL ES — fills the screen edge-to-edge, works offline, with translucent overlay controls above the HUD. In **Settings** (title or pause) choose **Automatic Aim** (auto-target + auto-fire) or **Manual Aim** (**dual-stick**: left stick moves, upper-right AIM stick aims & fires while held; saved on device). |
+| 🤖 **Android 7.0+** | [**IRONWAVE-android.apk**](https://github.com/abdul-rafay-mirza/ironwave/releases/latest) | Download the APK, allow **Install unknown apps** when prompted, install and open **IRONWAVE**. True native C + raylib build (Android NDK, arm64-v8a + x86_64) running on OpenGL ES — fills the screen edge-to-edge, works offline, with translucent overlay controls above the HUD. In **Settings** (title or pause) choose **Automatic Aim** (auto-target + auto-fire) or **Manual Aim** (**dual-stick**: left stick moves, right-side AIM stick directly above the SWAP/GUN/DASH/II pad aims & fires while held; saved on device). |
 | 🪟 **Windows 10/11** | [**IRONWAVE-windows-x86_64.zip**](https://github.com/abdul-rafay-mirza/ironwave/releases/latest) | Unzip, keep the `assets` folder beside `IRONWAVE.exe`, then double-click `IRONWAVE.exe`. |
 | 🐧 **Linux — Flatpak (any distro)** | [**IRONWAVE-x86_64.flatpak**](https://github.com/abdul-rafay-mirza/ironwave/releases/latest) | `flatpak install --user ./IRONWAVE-x86_64.flatpak`, then launch **IRONWAVE** from your app menu or `flatpak run io.github.ironwave.IRONWAVE`. |
 | 🐧 **Arch / CachyOS / Manjaro** | [**ironwave-1.0.0-1-x86_64.pkg.tar.zst**](https://github.com/abdul-rafay-mirza/ironwave/releases/latest) | `sudo pacman -U ./ironwave-1.0.0-1-x86_64.pkg.tar.zst`, then launch **IRONWAVE** or run `ironwave`. Raylib is statically linked. |
@@ -177,7 +177,8 @@ and **Quit** buttons, and the pause and game-over screens have clickable buttons
 swap, and pause. Open **SETTINGS** on the title or pause screen to choose the aiming mode:
 
 - **Automatic Aim**: the game aims and fires at the nearest enemy in range (default on touch).
-- **Manual Aim (dual-stick)**: a second **AIM** joystick appears in the upper-right area.
+- **Manual Aim (dual-stick)**: a second **AIM** joystick appears on the right side — directly above the
+  SWAP/GUN/DASH/II action pad on Android, and at the top of the right control rail on mobile web.
   Push it in a direction to aim and fire; release/center it to stop shooting. The left MOVE
   stick works at the same time, so you can move and aim with two thumbs. Settings on touch
   are saved in browser `localStorage` / on-device for Android.
