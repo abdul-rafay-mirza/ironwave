@@ -142,6 +142,10 @@ make verify-audio verify-sprites
   ResolveAssetPath returns relative `assets/...` paths (raylib reads via AAssetManager), the
   save path uses internalDataPath, `InputMouse*` wrappers fuse raylib mouse with synthetic
   viewport touches for menus/upgrade cards, and `TouchPlayMode` enables auto-aim/auto-fire.
+  Android-only `ST_SETTINGS` (reachable from title and pause) switches between **Automatic Aim**
+  (auto-target + auto-fire) and **Manual Aim** (first touch outside joystick/buttons is the aim
+  finger: aim at the finger's world position and fire while held); the mode is saved in
+  `internalDataPath/ironwave_aim.cfg` (not in SaveData, so desktop/web saves are untouched).
   The Android CI workflow also runs an emulator smoke test and uploads screenshots.
 - **Assets**: never hardcode relative `fopen`/`FileExists` paths. Always use
   `ResolveAssetPath()` (searches CWD, exe dir/parents, `<exeDir>/../share/ironwave/`,
