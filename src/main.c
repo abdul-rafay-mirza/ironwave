@@ -23,6 +23,10 @@ EM_JS(float, WebTouchGet, (int idx), {
     if (idx === 0) return t.active ? 1.0 : 0.0;
     if (idx === 1) return t.moveX || 0.0;
     if (idx === 2) return t.moveY || 0.0;
+    if (idx === 3) return t.manual ? 1.0 : 0.0;
+    if (idx === 4) return t.aiming ? 1.0 : 0.0;
+    if (idx === 5) return t.aimX || 0.0;
+    if (idx === 6) return t.aimY || 0.0;
     return 0.0;
 });
 EM_JS(int, WebTouchConsume, (int idx), {
@@ -31,8 +35,17 @@ EM_JS(int, WebTouchConsume, (int idx), {
     if (k && t[k]) { t[k] = 0; return 1; }
     return 0;
 });
-EM_JS(void, WebSetUiMode, (int inGame), {
-    if (document.body) document.body.classList.toggle('in-game', !!inGame);
+EM_JS(void, WebSetUiMode, (int state), {
+    var b = document.body;
+    if (!b) return;
+    var names = ['menu', 'playing', 'upgrade', 'paused', 'gameover'];
+    var name = (state >= 0 && state < names.length) ? names[state] : 'menu';
+    b.classList.toggle('in-menu', state === 0);
+    b.classList.toggle('in-game', state === 1);
+    b.classList.toggle('in-upgrade', state === 2);
+    b.classList.toggle('in-pause', state === 3);
+    b.classList.toggle('in-gameover', state === 4);
+    b.setAttribute('data-state', name);
 });
 EM_JS(void, WebRequestFullscreen, (void), {
     if (typeof window.__iwToggleFullscreen === 'function') window.__iwToggleFullscreen();
@@ -882,14 +895,14 @@ static bool WebTouchPulse(int idx) {
     return false;
 #endif
 }
-/* Tell the HTML shell when to show the on-screen touch controls (only while playing). */
+/* Tell the HTML shell the current game state (touch controls only while playing,
+ * settings button only on menu/pause, modal/sheet state syncing). */
 static void WebNotifyState(int state) {
 #if defined(PLATFORM_WEB)
     static int last = -1;
-    int inGame = (state == ST_PLAYING) ? 1 : 0;
-    if (inGame != last) {
-        last = inGame;
-        WebSetUiMode(inGame);
+    if (state != last) {
+        last = state;
+        WebSetUiMode(state);
     }
 #else
     (void)state;
@@ -2866,6 +2879,12 @@ static void UpdatePlayer(float dt) {
     if (player.dashCd < 0.0f) player.dashCd = 0.0f;
 
     bool touchMode = !bot.enabled && WebTouchMode();
+#if defined(PLATFORM_WEB)
+    /* Web touch manual aim (Settings -> MANUAL AIM): finger state from the shell. */
+    bool webManualAim = touchMode && WebTouchGet(3) > 0.5f;
+    bool webAimHeld = webManualAim && WebTouchGet(4) > 0.5f;
+    Vector2 webAimPoint = V2(WebTouchGet(5), WebTouchGet(6));
+#endif
     Vector2 moveIn = V2(0, 0);
     bool firing = false;
     bool dashPressed = false;
@@ -2891,6 +2910,10 @@ static void UpdatePlayer(float dt) {
          * a stray canvas touch must not force manual fire at a distant target. */
         if (touchMode) firing = false;
 #endif
+#if defined(PLATFORM_WEB)
+        /* Manual touch aim fires only while the aim finger is held on the arena. */
+        if (webManualAim) firing = webAimHeld;
+#endif
         dashPressed = IsKeyPressed(KEY_SPACE) || IsKeyPressed(KEY_LEFT_SHIFT);
         wantPickup = IsKeyPressed(KEY_E);
         if (touchMode) {
@@ -2904,31 +2927,46 @@ static void UpdatePlayer(float dt) {
     if (bot.enabled) {
         /* aimTarget set in BotThink */
     } else {
-        bool autoAim = false;
-        if (touchMode) {
-            /* Touch mode: auto-aim at the nearest enemy and auto-fire in range so the
-               game is comfortably playable with one thumb + a Dash button. */
-            Enemy *nearest = NULL;
-            float bestD2 = 1e30f;
-            for (int i = 0; i < MAX_ENEMIES; ++i) {
-                Enemy *e = &enemies[i];
-                if (!e->active) continue;
-                float d2 = Dist2(e->pos, player.pos);
-                if (d2 < bestD2) { bestD2 = d2; nearest = e; }
+#if defined(PLATFORM_WEB)
+        if (webManualAim) {
+            /* Manual touch aim: aim from the player toward the finger's world point,
+               hold-to-fire, no nearest-enemy lock-on or movement/mouse fallback. */
+            if (webAimHeld) {
+                player.aimTarget = V2Add(cameraTopLeft, webAimPoint);
+                firing = true;
+            } else {
+                firing = false;
+                player.aimTarget = V2Add(player.pos, V2FromAngle(player.aimAngle));
             }
-            if (nearest) {
-                player.aimTarget = nearest->pos;
-                autoAim = true;
-                if (bestD2 < 330.0f * 330.0f) firing = true;
+        } else
+#endif
+        {
+            bool autoAim = false;
+            if (touchMode) {
+                /* Touch mode: auto-aim at the nearest enemy and auto-fire in range so the
+                   game is comfortably playable with one thumb + a Dash button. */
+                Enemy *nearest = NULL;
+                float bestD2 = 1e30f;
+                for (int i = 0; i < MAX_ENEMIES; ++i) {
+                    Enemy *e = &enemies[i];
+                    if (!e->active) continue;
+                    float d2 = Dist2(e->pos, player.pos);
+                    if (d2 < bestD2) { bestD2 = d2; nearest = e; }
+                }
+                if (nearest) {
+                    player.aimTarget = nearest->pos;
+                    autoAim = true;
+                    if (bestD2 < 330.0f * 330.0f) firing = true;
+                }
             }
-        }
-        if (!autoAim) {
-            player.aimTarget = V2Add(cameraTopLeft, virtualMouse);
-            if (windowMouseRaw.x < gameViewport.x || windowMouseRaw.x > gameViewport.x + gameViewport.width ||
-                windowMouseRaw.y < gameViewport.y || windowMouseRaw.y > gameViewport.y + gameViewport.height) {
-                /* mouse outside the rendered canvas: keep last aim / face movement in touch mode */
-                if (touchMode && V2Len(moveIn) > 0.01f) player.aimTarget = V2Add(player.pos, V2Scale(moveIn, 100.0f));
-                else player.aimTarget = V2Add(player.pos, V2FromAngle(player.aimAngle));
+            if (!autoAim) {
+                player.aimTarget = V2Add(cameraTopLeft, virtualMouse);
+                if (windowMouseRaw.x < gameViewport.x || windowMouseRaw.x > gameViewport.x + gameViewport.width ||
+                    windowMouseRaw.y < gameViewport.y || windowMouseRaw.y > gameViewport.y + gameViewport.height) {
+                    /* mouse outside the rendered canvas: keep last aim / face movement in touch mode */
+                    if (touchMode && V2Len(moveIn) > 0.01f) player.aimTarget = V2Add(player.pos, V2Scale(moveIn, 100.0f));
+                    else player.aimTarget = V2Add(player.pos, V2FromAngle(player.aimAngle));
+                }
             }
         }
     }
@@ -4558,6 +4596,10 @@ static void DrawHud(void) {
         int hintY = 338;
 #endif
         DrawPanelBox((int)(hintCx - (float)hintW * 0.5f), hintY, hintW, 15, FadeC(C_PANEL, a * 0.92f), FadeC(C_BORDER, a), FadeC(C_AMBER, a));
+#if defined(PLATFORM_WEB)
+        if (webTouchActive && WebTouchGet(3) > 0.5f) DrawTextPxCentered("MOVE // HOLD ARENA TO AIM+FIRE // DASH // GUN // SWAP", hintCx, (float)hintY + 4.0f, 1, FadeC(C_CREAM, a * 0.92f));
+        else
+#endif
         if (webTouchActive) DrawTextPxCentered("JOYSTICK MOVE  //  AUTO-AIM FIRE  //  DASH  //  GUN  //  SWAP", hintCx, (float)hintY + 4.0f, 1, FadeC(C_CREAM, a * 0.92f));
         else DrawTextPxCentered("WASD MOVE  LMB FIRE  SPACE DASH  E TAKE GUN  Q SWAP", hintCx, (float)hintY + 4.0f, 1, FadeC(C_CREAM, a * 0.92f));
     }
@@ -4607,6 +4649,42 @@ static void DrawCrosshair(void) {
     DrawRectangle(cx - 1, cy - 1, 3, 3, C_INK);
     DrawRectangle(cx, cy, 1, 1, col);
 }
+
+#if defined(PLATFORM_WEB)
+/* Manual touch aim feedback: amber/cyan ring + inner dot at the aim finger,
+ * plus a dashed aim line from the player toward the finger (virtual 640x360). */
+static void DrawWebManualAim(void) {
+    if (gameState != ST_PLAYING || bot.enabled || !webTouchActive) return;
+    if (WebTouchGet(3) <= 0.5f || WebTouchGet(4) <= 0.5f) return;
+    Vector2 aim = V2(Clampf(WebTouchGet(5), 0.0f, (float)viewW), Clampf(WebTouchGet(6), 0.0f, (float)VH));
+    Vector2 from = W2S(player.pos);
+    Vector2 d = V2Sub(aim, from);
+    float len = V2Len(d);
+    if (len > 16.0f) {
+        Vector2 dir = V2Scale(d, 1.0f / len);
+        for (float t = 12.0f; t < len - 12.0f; t += 11.0f) {
+            float t2 = fminf(t + 5.0f, len - 12.0f);
+            Vector2 a = V2Add(from, V2Scale(dir, t));
+            Vector2 b = V2Add(from, V2Scale(dir, t2));
+            DrawLineEx(V2Add(a, V2(1.0f, 1.0f)), V2Add(b, V2(1.0f, 1.0f)), 2.0f, RGBA(20, 18, 28, 190));
+            DrawLineEx(a, b, 2.0f, FadeC(C_CYAN, 0.85f));
+        }
+    }
+    DrawRing(aim, 9.0f, 11.5f, 0.0f, 360.0f, 28, C_INK);
+    DrawRing(aim, 9.5f, 10.5f, 0.0f, 360.0f, 28, C_AMBER);
+    DrawCircleV(aim, 4.5f, C_INK);
+    DrawCircleV(aim, 2.6f, C_CYAN);
+    int ax = (int)floorf(aim.x), ay = (int)floorf(aim.y);
+    DrawRectangle(ax - 17, ay - 1, 5, 3, C_INK);
+    DrawRectangle(ax - 16, ay, 3, 1, C_AMBER);
+    DrawRectangle(ax + 13, ay - 1, 5, 3, C_INK);
+    DrawRectangle(ax + 14, ay, 3, 1, C_AMBER);
+    DrawRectangle(ax - 1, ay - 17, 3, 5, C_INK);
+    DrawRectangle(ax, ay - 16, 1, 3, C_AMBER);
+    DrawRectangle(ax - 1, ay + 13, 3, 5, C_INK);
+    DrawRectangle(ax, ay + 14, 1, 3, C_AMBER);
+}
+#endif
 
 static void DrawWaveBanner(void) {
     if (waveBannerTimer <= 0.0f || gameState != ST_PLAYING) return;
@@ -5320,6 +5398,9 @@ static void DrawGame(void) {
     if (gameState == ST_PLAYING) {
         DrawWaveBanner();
         DrawCrosshair();
+#if defined(PLATFORM_WEB)
+        DrawWebManualAim();
+#endif
     }
     if (gameState == ST_PLAYING || gameState == ST_UPGRADE || gameState == ST_PAUSED) DrawLowHpVignette();
     if (screenFlash > 0.0f) {
