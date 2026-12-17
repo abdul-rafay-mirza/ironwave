@@ -289,12 +289,13 @@ adb exec-out screencap -p > "$OUT/title-after-relaunch.png" || true
 # ---------------------------------------------------------------------------
 for _ in 1 2 3; do
   tap_phys "$START_X" "$START_Y"
-  sleep 0.8
+  sleep 0.5
   if log_has 'IRONWAVE: wave 1 start'; then break; fi
 done
-sleep 0.5
+sleep 1.6
 adb exec-out screencap -p > "$OUT/manual-idle.png" || true
 cp -f "$OUT/manual-idle.png" "$OUT/gameplay-manual.png" 2>/dev/null || true
+cp -f "$OUT/manual-idle.png" "$OUT/pre-aim.png" 2>/dev/null || true
 
 # Pick an enemy in the screenshot as the aim direction target (optional, needs
 # Pillow): detect red/orange enemy pixels away from HUD/controls/player and
@@ -303,8 +304,8 @@ AIM_TGT_X="$((PLAYER_SX + 160))"
 AIM_TGT_Y="$PLAYER_SY"
 AIM_SRC="fallback"
 if python3 -c "import PIL" 2>/dev/null; then
-  for _ in 1 2 3 4 5 6 7 8; do
-    adb exec-out screencap -p > "$OUT/pre-aim.png" || true
+  for _ in 1 2 3; do
+    [ -f "$OUT/pre-aim.png" ] || adb exec-out screencap -p > "$OUT/pre-aim.png" || true
     DET="$(python3 - "$OUT/pre-aim.png" "$VP_X" "$VP_Y" "$VP_W" "$VP_H" <<'PY'
 import sys
 try:
@@ -341,7 +342,7 @@ for x, y in pts:
         clusters.append([x, y, 1])
 clusters.sort(key=lambda c: c[2], reverse=True)
 for c in clusters:
-    if c[2] >= 40:
+    if c[2] >= 25:
         print(int(round(c[0] / c[2])), int(round(c[1] / c[2])))
         break
 PY
@@ -352,12 +353,11 @@ PY
       echo "==> Detected enemy direction target: ($AIM_TGT_X, $AIM_TGT_Y)"
       break
     fi
-    sleep 0.3
+    rm -f "$OUT/pre-aim.png"
+    adb exec-out screencap -p > "$OUT/pre-aim.png" || true
+    sleep 0.2
   done
 fi
-# Clean idle dual-stick capture right before touching the AIM stick.
-adb exec-out screencap -p > "$OUT/manual-idle.png" || true
-cp -f "$OUT/manual-idle.png" "$OUT/gameplay-manual.png" 2>/dev/null || true
 # Push the right AIM joystick from its centre toward the enemy direction.
 read -r AIM_START_X AIM_START_Y AIM_END_X AIM_END_Y < <(
   python3 - "$AIM_TGT_X" "$AIM_TGT_Y" "$PLAYER_SX" "$PLAYER_SY" "$AIM_CX" "$AIM_CY" "$AIM_R" <<'PY'
@@ -370,12 +370,12 @@ print(int(round(acx)), int(round(acy)), int(round(acx + dx * ar * 0.88)), int(ro
 PY
 )
 echo "==> Pushing AIM stick ($AIM_START_X,$AIM_START_Y) -> ($AIM_END_X,$AIM_END_Y) [$AIM_SRC]"
-adb shell input swipe "$AIM_START_X" "$AIM_START_Y" "$AIM_END_X" "$AIM_END_Y" 1800 >/dev/null 2>&1 &
+adb shell input swipe "$AIM_START_X" "$AIM_START_Y" "$AIM_END_X" "$AIM_END_Y" 1600 >/dev/null 2>&1 &
 SWEEP_PID=$!
-sleep 1.1
+sleep 0.95
 adb exec-out screencap -p > "$OUT/manual-aiming.png" || true
 wait "$SWEEP_PID" 2>/dev/null || true
-sleep 0.7
+sleep 0.45
 adb exec-out screencap -p > "$OUT/manual-after-release.png" || true
 
 # ---------------------------------------------------------------------------
@@ -383,7 +383,7 @@ adb exec-out screencap -p > "$OUT/manual-after-release.png" || true
 # ---------------------------------------------------------------------------
 for _ in 1 2 3; do
   tap_phys "$PAUSE_X" "$PAUSE_Y"
-  sleep 1.2
+  sleep 0.8
   if log_has 'IRONWAVE: pause game'; then break; fi
 done
 sleep 0.6
@@ -418,9 +418,9 @@ for _ in 1 2 3; do
   sleep 1.2
   if log_has 'IRONWAVE: resume game'; then break; fi
 done
-sleep 1.6
+sleep 1.4
 adb exec-out screencap -p > "$OUT/auto-play.png" || true
-sleep 2.4
+sleep 2.0
 adb exec-out screencap -p > "$OUT/auto-play2.png" || true
 
 PID3="$(adb shell pidof "$APP_ID" 2>/dev/null | tr -d '\r' | head -n 1)"
