@@ -199,6 +199,10 @@ jobs:
           name: IRONWAVE-android-native-apk
           path: dist
 
+      - name: Ensure Pillow for screenshot enemy detection (optional)
+        run: |
+          python3 -c "import PIL" 2>/dev/null || python3 -m pip install --quiet --user --break-system-packages pillow || true
+
       - name: Enable KVM access
         run: |
           echo 'KVM="1"' >> "$GITHUB_ENV"

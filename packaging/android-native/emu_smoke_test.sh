@@ -244,10 +244,63 @@ done
 sleep 2.5
 adb exec-out screencap -p > "$OUT/gameplay-manual.png" || true
 
-echo "==> Manual aim drag: ($AIM1_X1,$AIM1_Y1) -> ($AIM1_X2,$AIM1_Y2)"
-adb shell input swipe "$AIM1_X1" "$AIM1_Y1" "$AIM1_X2" "$AIM1_Y2" 2600 >/dev/null 2>&1 &
+# Pick an enemy in the screenshot as the manual aim point (optional, needs
+# Pillow): detect red/orange enemy pixels away from HUD/controls/player and
+# cluster them. Falls back to the open right-centre firing line.
+AIM_X="$AIM1_X1"
+AIM_Y="$AIM1_Y1"
+AIM_SRC="fallback"
+if python3 -c "import PIL" 2>/dev/null; then
+  adb exec-out screencap -p > "$OUT/pre-aim.png" || true
+  DET="$(python3 - "$OUT/pre-aim.png" "$VP_X" "$VP_Y" "$VP_W" "$VP_H" <<'PY'
+import sys
+try:
+    from PIL import Image
+except Exception:
+    sys.exit(0)
+path = sys.argv[1]
+vx, vy, vw, vh = map(float, sys.argv[2:6])
+im = Image.open(path).convert("RGB")
+px = im.load()
+pcx, pcy = vx + vw * 0.5, vy + vh * 0.5
+pts = []
+x0, x1 = int(vx + vw * 0.06), int(vx + vw * 0.94)
+y0, y1 = int(vy + vh * 0.24), int(vy + vh * 0.86)
+for y in range(y0, y1, 2):
+    for x in range(x0, x1, 2):
+        if x < vx + vw * 0.26 and y > vy + vh * 0.52: continue   # joystick area
+        if x > vx + vw * 0.79 and y > vy + vh * 0.38: continue   # action pad
+        if (x - pcx) ** 2 + (y - pcy) ** 2 < (vh * 0.15) ** 2: continue  # player
+        r, g, b = px[x, y]
+        if r >= 185 and r - g >= 55 and r - b >= 80 and g <= 190 and b <= 140:
+            pts.append((x, y))
+clusters = []
+for x, y in pts:
+    placed = False
+    for c in clusters:
+        if abs(x - c[0] / c[2]) < 70 and abs(y - c[1] / c[2]) < 70:
+            c[0] += x; c[1] += y; c[2] += 1
+            placed = True
+            break
+    if not placed:
+        clusters.append([x, y, 1])
+clusters.sort(key=lambda c: c[2], reverse=True)
+for c in clusters:
+    if c[2] >= 6:
+        print(int(round(c[0] / c[2])), int(round(c[1] / c[2])))
+        break
+PY
+)"
+  if [ -n "${DET:-}" ]; then
+    read -r AIM_X AIM_Y <<< "$DET"
+    AIM_SRC="detected"
+    echo "==> Detected enemy aim target: ($AIM_X, $AIM_Y)"
+  fi
+fi
+echo "==> Manual aim hold at ($AIM_X,$AIM_Y) [$AIM_SRC]"
+adb shell input swipe "$AIM_X" "$AIM_Y" "$((AIM_X + 2))" "$AIM_Y" 2200 >/dev/null 2>&1 &
 SWEEP_PID=$!
-sleep 1.8
+sleep 1.3
 adb exec-out screencap -p > "$OUT/manual-play.png" || true
 wait "$SWEEP_PID" 2>/dev/null || true
 sleep 0.5
