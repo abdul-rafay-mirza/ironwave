@@ -1,7 +1,9 @@
 /* IRONWAVE touch layout overrides — loaded after the inline shell CSS.
  *
- * Goal: touch controls live in dedicated rails/dock OUTSIDE the 16:9 game
- * canvas, so the HUD, weapons panel, minimap and hint strip are never covered.
+ * Goal: mobile/tablet web behaves like the Android APK: the game canvas fills
+ * the whole viewport edge-to-edge with an adaptive aspect ratio, and the
+ * translucent dual-stick controls overlay the arena (no side rails / dock) so
+ * the HUD, weapons panel, minimap and hint strip stay visible.
  * Everything here is scoped to body.touch-mode so desktop is untouched.
  */
 
@@ -9,114 +11,199 @@
 body.mouse-mode #touch { display: none !important; }
 
 /* ------------------------------------------------------------------ */
-/* In-game only: full-viewport stage, controls in side rails (landscape) */
+/* Touch mode: full-viewport edge-to-edge stage + canvas               */
 /* ------------------------------------------------------------------ */
-body.touch-mode.in-game {
+body.touch-mode {
   padding: 0;
   overflow: hidden;
   background: #050409;
+  align-items: stretch;
 }
 
-body.touch-mode.in-game #app {
+body.touch-mode #app {
   width: 100vw;
-  height: 100vh;
+  height: var(--iw-vh, 100vh);
+  max-width: none;
   gap: 0;
 }
 
-body.touch-mode.in-game .stage-wrap {
+body.touch-mode header,
+body.touch-mode footer { display: none !important; }
+
+body.touch-mode .stage-wrap {
   width: 100vw;
-  height: 100vh;
+  height: var(--iw-vh, 100vh);
   flex: 1 1 auto;
   min-height: 0;
   justify-content: center;
   align-items: stretch;
 }
 
-body.touch-mode.in-game #stage::before,
-body.touch-mode.in-game #stage::after { display: none; }
-
-body.touch-mode.in-game #stage {
-  --rail: clamp(104px, 15vw, 184px);
-  --dock: 46vh;
+body.touch-mode #stage {
   width: 100vw;
-  height: 100vh;
+  height: var(--iw-vh, 100vh);
   max-width: none;
   max-height: none;
   aspect-ratio: auto;
   margin: 0;
   border: 0;
   box-shadow: none;
-  background: #0b0a12;
+  background: #0a0910;
   overflow: hidden;
 }
 
-/* Canvas centered at 16:9 between the two rails, never touching them. */
-body.touch-mode.in-game #canvas {
+body.touch-mode #stage::before,
+body.touch-mode #stage::after { display: none; }
+
+body.touch-mode #canvas {
   position: absolute;
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%);
-  width: min(calc(100vw - 2 * var(--rail) - 8px), calc(100vh * 16 / 9)) !important;
-  height: min(calc(100vh - 2px), calc((100vw - 2 * var(--rail) - 8px) * 9 / 16)) !important;
+  inset: 0;
+  display: block;
+  width: 100% !important;
+  height: 100% !important;
   max-width: none;
   max-height: none;
-  aspect-ratio: 16 / 9;
+  aspect-ratio: auto;
   background: #0a0910;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+/* Fullscreen owned by touch mode: keep filling the whole screen (override the
+ * desktop 16:9 letterbox rule in the inline shell CSS). */
+body.touch-mode #stage:fullscreen {
+  display: block;
+  width: 100vw !important;
+  height: 100vh !important;
+  height: var(--iw-vh, 100dvh) !important;
+  max-width: none;
+  max-height: none;
+  aspect-ratio: auto;
+  border: 0;
+  box-shadow: none;
+  background: #0a0910;
+}
+body.touch-mode #stage:fullscreen #canvas {
+  position: absolute;
+  inset: 0;
+  width: 100% !important;
+  height: 100% !important;
+  aspect-ratio: auto;
 }
 
 /* Touch layer: visible only in-game and not in mouse-mode. */
-body.touch-mode.in-game #touch {
+body.touch-mode #touch { display: none; }
+body.touch-mode.in-game:not(.mouse-mode) #touch {
   display: block;
   position: absolute;
   inset: 0;
   z-index: 6;
   pointer-events: none;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
 }
 body.touch-mode.in-game.mouse-mode #touch { display: none !important; }
 body.touch-mode:not(.in-game) #touch { display: none !important; }
 
-/* ---- Left rail: joystick ---- */
-body.touch-mode.in-game #stick-zone {
+/* Shared Android-like geometry (landscape, derived from viewport height). */
+body.touch-mode.in-game #stage {
+  --ih: var(--iw-vh, 100vh);
+  --iw: 100vw;
+  --btn: calc(var(--ih) * 0.175);
+  --gap: calc(var(--ih) * 0.02);
+  --pad-w: calc(var(--ih) * 0.37);
+  --pad-right: calc(var(--iw) * 0.025 + env(safe-area-inset-right, 0px));
+  --pad-bottom: calc(var(--ih) * 0.22 + env(safe-area-inset-bottom, 0px));
+  --stick-d: calc(var(--ih) * 0.23);
+  --aim-d: calc(var(--ih) * 0.20);
+  --edge-l: calc(var(--iw) * 0.16 + env(safe-area-inset-left, 0px));
+}
+
+/* ---- MOVE joystick: bottom-left, above weapons HUD panel ---- */
+body.touch-mode.in-game:not(.mouse-mode) #stick-zone {
   position: absolute;
-  left: 0;
-  top: 0;
-  bottom: auto;
-  width: var(--rail);
-  height: 100%;
+  left: var(--edge-l);
+  top: calc(var(--ih) * 0.69);
+  width: calc(var(--stick-d) * 1.15);
+  height: calc(var(--stick-d) * 1.15);
+  transform: translate(-50%, -50%);
   display: flex;
   align-items: center;
   justify-content: center;
+  border-radius: 50%;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
   pointer-events: auto;
   touch-action: none;
-  background: linear-gradient(90deg, rgba(20, 18, 28, 0.97), rgba(20, 18, 28, 0.84));
-  border-right: 1px solid rgba(92, 86, 120, 0.55);
-  box-shadow: inset -10px 0 24px rgba(0, 0, 0, 0.38);
 }
 
-body.touch-mode.in-game #stick-zone::before {
+body.touch-mode.in-game:not(.mouse-mode) #stick-zone::before {
   content: "MOVE";
   position: absolute;
-  top: 10px;
   left: 0;
   right: 0;
+  bottom: calc(50% + var(--stick-d) * 0.5 + var(--ih) * 0.006);
   text-align: center;
-  font-size: 9px;
+  font-size: clamp(9px, calc(var(--ih) * 0.022), 16px);
   font-weight: 700;
-  letter-spacing: 0.2em;
-  color: var(--muted, #a79fbd);
-  opacity: 0.75;
+  letter-spacing: 0.14em;
+  color: rgba(255, 188, 74, 0.78);
   pointer-events: none;
 }
 
-body.touch-mode.in-game #stick-base {
+body.touch-mode.in-game:not(.mouse-mode) #stick-base {
+  position: relative;
   margin: 0;
-  width: clamp(72px, 11.5vw, 118px);
-  height: clamp(72px, 11.5vw, 118px);
+  width: var(--stick-d);
+  height: var(--stick-d);
   flex: 0 0 auto;
+  border-radius: 50%;
+  border: clamp(2px, calc(var(--ih) * 0.0075), 5px) solid rgba(255, 188, 74, 0.72);
+  background: rgba(12, 10, 20, 0.58);
+  box-shadow: inset 0 0 0 2px rgba(20, 18, 28, 0.55);
 }
 
-/* ---- Right AIM joystick (manual touch aim only) ---- */
+body.touch-mode.in-game:not(.mouse-mode) #stick-nub {
+  background: radial-gradient(circle at 35% 30%, #ffe6a8, #ffbc4a 55%, #b9702e);
+  border: clamp(2px, calc(var(--ih) * 0.005), 4px) solid #14121c;
+  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
+}
+
+/* ---- Manual-mode AIM joystick: right side directly above action pad ---- */
 #aim-stick-zone { display: none; }
+
+body.touch-mode.in-game.aim-manual:not(.mouse-mode) #aim-stick-zone {
+  display: flex;
+  position: absolute;
+  left: calc(100vw - var(--pad-right) - var(--pad-w) * 0.5);
+  top: calc(var(--ih) * 0.285);
+  width: calc(var(--aim-d) * 1.15);
+  height: calc(var(--aim-d) * 1.15);
+  transform: translate(-50%, -50%);
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: transparent;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+body.touch-mode.in-game.aim-manual:not(.mouse-mode) #aim-stick-zone::before {
+  content: "AIM";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(50% + var(--aim-d) * 0.5 + var(--ih) * 0.004);
+  text-align: center;
+  font-size: clamp(9px, calc(var(--ih) * 0.022), 16px);
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: rgba(78, 230, 211, 0.84);
+  pointer-events: none;
+}
+
 #aim-stick-base {
   position: relative;
   margin: 0;
@@ -125,16 +212,15 @@ body.touch-mode.in-game #stick-base {
   flex: 0 0 auto;
   border-radius: 50%;
   border: 3px solid rgba(78, 230, 211, 0.8);
-  background: radial-gradient(circle, rgba(20, 18, 28, 0.32) 0 34%, rgba(20, 18, 28, 0.58) 35% 100%);
-  box-shadow: inset 0 0 0 2px rgba(20, 18, 28, 0.65), 0 4px 0 rgba(0, 0, 0, 0.35);
+  background: rgba(12, 10, 20, 0.58);
+  box-shadow: inset 0 0 0 2px rgba(20, 18, 28, 0.55);
 }
-#aim-stick-base::before, #aim-stick-base::after {
-  content: "";
-  position: absolute;
-  background: rgba(245, 238, 220, 0.35);
+body.touch-mode.in-game.aim-manual:not(.mouse-mode) #aim-stick-base {
+  width: var(--aim-d);
+  height: var(--aim-d);
+  border-width: clamp(2px, calc(var(--ih) * 0.0075), 5px);
+  border-color: rgba(78, 230, 211, 0.78);
 }
-#aim-stick-base::before { left: 50%; top: 8%; bottom: 8%; width: 1px; }
-#aim-stick-base::after { top: 50%; left: 8%; right: 8%; height: 1px; }
 #aim-stick-nub {
   position: absolute;
   left: 50%;
@@ -144,269 +230,215 @@ body.touch-mode.in-game #stick-base {
   margin: -22% 0 0 -22%;
   border-radius: 50%;
   background: radial-gradient(circle at 35% 30%, #d9fffa, #4ee6d3 55%, #1e7d72);
-  border: 3px solid #14121c;
-  box-shadow: 0 3px 0 rgba(0, 0, 0, 0.45);
+  border: clamp(2px, calc(var(--ih) * 0.005), 4px) solid #14121c;
+  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
   will-change: transform;
 }
 
-/* Landscape manual aim: AIM joystick in the top of the right rail, action pad
- * compacted into the bottom of the rail (never over the 16:9 canvas/HUD). */
-@media (orientation: landscape) {
-  body.touch-mode.in-game.aim-manual:not(.mouse-mode) #aim-stick-zone {
-    display: flex;
-    position: absolute;
-    right: 0;
-    top: 0;
-    width: var(--rail);
-    height: 46%;
-    z-index: 2;
-    align-items: center;
-    justify-content: center;
-    pointer-events: auto;
-    touch-action: none;
-    background: linear-gradient(270deg, rgba(20, 18, 28, 0.97), rgba(20, 18, 28, 0.84));
-    border-left: 1px solid rgba(92, 86, 120, 0.55);
-    box-shadow: inset 10px 0 24px rgba(0, 0, 0, 0.38);
-  }
-  body.touch-mode.in-game.aim-manual:not(.mouse-mode) #aim-stick-zone::before {
-    content: "AIM";
-    position: absolute;
-    top: 10px;
-    left: 0;
-    right: 0;
-    text-align: center;
-    font-size: 9px;
-    font-weight: 700;
-    letter-spacing: 0.2em;
-    color: var(--muted, #a79fbd);
-    opacity: 0.75;
-    pointer-events: none;
-  }
-  body.touch-mode.in-game.aim-manual:not(.mouse-mode) #touch-buttons {
-    top: auto;
-    bottom: 0;
-    height: 54%;
-    align-content: end;
-    padding-bottom: max(10px, env(safe-area-inset-bottom));
-  }
-  body.touch-mode.in-game.aim-manual:not(.mouse-mode) #touch-buttons::before { display: none; }
-}
-
-/* ---- Right rail: action buttons (2x2 grid) ---- */
-body.touch-mode.in-game #touch-buttons {
+/* ---- Action pad: 2x2 bottom-right, above minimap ---- */
+body.touch-mode.in-game:not(.mouse-mode) #touch-buttons {
   position: absolute;
-  right: 0;
-  top: 0;
-  bottom: auto;
+  right: var(--pad-right);
+  bottom: var(--pad-bottom);
   left: auto;
-  width: var(--rail);
-  height: 100%;
-  padding: 0 5px;
+  top: auto;
+  width: var(--pad-w);
+  height: var(--pad-w);
+  padding: 0;
   display: grid;
   grid-template-columns: 1fr 1fr;
-  grid-template-rows: auto auto;
+  grid-template-rows: 1fr 1fr;
   grid-template-areas:
     "swap pickup"
     "dash pause";
-  align-content: center;
-  gap: clamp(6px, 1.6vh, 10px) 5px;
+  gap: var(--gap);
   pointer-events: auto;
   touch-action: none;
-  background: linear-gradient(270deg, rgba(20, 18, 28, 0.97), rgba(20, 18, 28, 0.84));
-  border-left: 1px solid rgba(92, 86, 120, 0.55);
-  box-shadow: inset 10px 0 24px rgba(0, 0, 0, 0.38);
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  transform: none;
 }
 
-body.touch-mode.in-game #touch-buttons::before {
-  content: "ACTIONS";
-  position: absolute;
-  top: 10px;
-  left: 0;
-  right: 0;
-  text-align: center;
-  font-size: 9px;
-  font-weight: 700;
-  letter-spacing: 0.2em;
-  color: var(--muted, #a79fbd);
-  opacity: 0.75;
-  pointer-events: none;
-}
+body.touch-mode.in-game #touch-buttons::before { display: none; }
 
-body.touch-mode.in-game .tbtn {
+body.touch-mode.in-game:not(.mouse-mode) .tbtn {
   width: 100%;
+  height: 100%;
   min-width: 0;
-  height: clamp(46px, 12vh, 60px);
+  margin: 0;
   padding: 0 2px;
-  font-size: clamp(9px, 1.45vw, 13px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font: inherit;
+  font-size: clamp(9px, calc(var(--ih) * 0.028), 17px);
+  font-weight: 900;
   line-height: 1;
-  border-radius: 6px;
-  opacity: 0.92;
+  letter-spacing: 0.06em;
+  color: var(--cream);
+  background: rgba(12, 10, 20, 0.66);
+  border: clamp(2px, calc(var(--ih) * 0.004), 4px) solid rgba(78, 230, 211, 0.72);
+  border-radius: 4px;
+  box-shadow: none;
+  opacity: 0.96;
+  touch-action: none;
 }
 
-body.touch-mode.in-game .tbtn[data-act="swap"] { grid-area: swap; grid-column: auto; grid-row: auto; }
-body.touch-mode.in-game .tbtn[data-act="pickup"] { grid-area: pickup; grid-column: auto; grid-row: auto; }
-body.touch-mode.in-game .tbtn[data-act="pause"] { grid-area: pause; grid-column: auto; grid-row: auto; }
+body.touch-mode.in-game .tbtn[data-act="swap"] { grid-area: swap; }
+body.touch-mode.in-game .tbtn[data-act="pickup"] { grid-area: pickup; }
+body.touch-mode.in-game .tbtn[data-act="pause"] {
+  grid-area: pause;
+  border-color: rgba(245, 238, 220, 0.78);
+}
 body.touch-mode.in-game .tbtn[data-act="dash"],
 body.touch-mode.in-game .tbtn.dash {
   grid-area: dash;
-  grid-column: auto;
-  grid-row: auto;
-  height: clamp(46px, 12vh, 60px);
-  font-size: clamp(10px, 1.7vw, 15px);
+  height: 100%;
+  font-size: clamp(10px, calc(var(--ih) * 0.032), 19px);
+  color: var(--amber);
+  background: rgba(255, 188, 74, 0.28);
+  border-color: rgba(255, 188, 74, 0.86);
+}
+
+body.touch-mode.in-game:not(.mouse-mode) .tbtn.pressed,
+body.touch-mode.in-game:not(.mouse-mode) .tbtn:active {
+  transform: none;
+  box-shadow: none;
+  opacity: 1;
+  color: var(--ink);
+  background: rgba(78, 230, 211, 0.92);
+}
+body.touch-mode.in-game:not(.mouse-mode) .tbtn.dash.pressed,
+body.touch-mode.in-game:not(.mouse-mode) .tbtn.dash:active {
+  background: rgba(255, 188, 74, 0.96);
+  color: var(--ink);
+}
+body.touch-mode.in-game:not(.mouse-mode) .tbtn.pause.pressed,
+body.touch-mode.in-game:not(.mouse-mode) .tbtn.pause:active {
+  background: rgba(245, 238, 220, 0.95);
+  color: var(--ink);
 }
 
 /* ------------------------------------------------------------------ */
-/* Portrait phones/tablets: canvas centered up top, controls in a dock */
+/* Portrait phones/tablets: canvas fills viewport (letterboxed game),   */
+/* controls sit in the lower black band so the game stays uncovered.    */
 /* ------------------------------------------------------------------ */
 @media (orientation: portrait) {
   body.touch-mode.in-game #stage {
-    margin-top: 0;
+    --btn: clamp(42px, 13.5vw, 58px);
+    --gap: clamp(5px, 1.6vw, 8px);
+    --pad-w: calc(var(--btn) * 2 + var(--gap));
+    --stick-d: clamp(78px, 21vw, 106px);
+    --aim-d: clamp(72px, 19vw, 98px);
+    --pad-right: calc(4vw + env(safe-area-inset-right, 0px));
+    --pad-bottom: auto;
+    --edge-l: calc(25vw + env(safe-area-inset-left, 0px));
   }
 
-  body.touch-mode.in-game #canvas {
-    left: 50%;
-    top: calc((100vh - var(--dock)) / 2);
-    transform: translate(-50%, -50%);
-    width: min(100vw, calc((100vh - var(--dock)) * 16 / 9)) !important;
-    height: min(calc((100vh - var(--dock)) * 9 / 16), 56.25vw) !important;
+  /* Auto mode portrait: MOVE bottom-left, 2x2 actions bottom-right. */
+  body.touch-mode.in-game:not(.mouse-mode) #stick-zone {
+    left: var(--edge-l);
+    top: calc(var(--ih) * 0.82);
+  }
+  body.touch-mode.in-game:not(.mouse-mode) #touch-buttons {
+    right: var(--pad-right);
+    top: calc(var(--ih) * 0.82);
+    bottom: auto;
+    transform: translateY(-50%);
   }
 
-  body.touch-mode.in-game #touch {
-    inset: auto 0 0 0;
-    top: auto;
-    width: 100%;
-    height: var(--dock);
-    background: linear-gradient(180deg, rgba(20, 18, 28, 0.95), rgba(15, 13, 22, 0.99));
-    border-top: 1px solid rgba(92, 86, 120, 0.55);
-    box-shadow: 0 -10px 26px rgba(0, 0, 0, 0.5);
-  }
-
-  body.touch-mode.in-game #stick-zone {
-    left: 0;
-    top: 0;
-    width: 52%;
-    height: 100%;
-    background: transparent;
-    border-right: 1px solid rgba(92, 86, 120, 0.35);
-    box-shadow: none;
-  }
-
-  body.touch-mode.in-game #stick-zone::before {
-    top: 10px;
-  }
-
-  body.touch-mode.in-game #stick-base {
-    width: clamp(88px, 27vw, 150px);
-    height: clamp(88px, 27vw, 150px);
-  }
-
-  body.touch-mode.in-game #touch-buttons {
-    right: 0;
-    top: 0;
-    width: 48%;
-    height: 100%;
-    padding: 0 10px;
-    gap: clamp(8px, 2vw, 12px) 8px;
-    background: transparent;
-    border-left: 0;
-    box-shadow: none;
-  }
-
-  body.touch-mode.in-game #touch-buttons::before {
-    top: 10px;
-  }
-
-  body.touch-mode.in-game .tbtn,
-  body.touch-mode.in-game .tbtn[data-act="dash"],
-  body.touch-mode.in-game .tbtn.dash {
-    height: clamp(48px, 12vw, 64px);
-    font-size: clamp(10px, 2.8vw, 14px);
-  }
-
-  /* Portrait manual aim: two sticks side-by-side up top, compact button row below. */
+  /* Manual portrait: MOVE + AIM side by side, compact action row below. */
   body.touch-mode.in-game.aim-manual:not(.mouse-mode) #stick-zone {
-    left: 0;
-    top: 0;
-    width: 50%;
-    height: 58%;
-    border-right: 1px solid rgba(92, 86, 120, 0.35);
-  }
-  body.touch-mode.in-game.aim-manual:not(.mouse-mode) #stick-base {
-    width: clamp(88px, 24vw, 132px);
-    height: clamp(88px, 24vw, 132px);
+    left: 25vw;
+    top: calc(var(--ih) * 0.735);
   }
   body.touch-mode.in-game.aim-manual:not(.mouse-mode) #aim-stick-zone {
     display: flex;
-    position: absolute;
-    right: 0;
-    top: 0;
-    width: 50%;
-    height: 58%;
-    z-index: 2;
-    align-items: center;
-    justify-content: center;
-    pointer-events: auto;
-    touch-action: none;
-  }
-  body.touch-mode.in-game.aim-manual:not(.mouse-mode) #aim-stick-zone::before {
-    content: "AIM";
-    position: absolute;
-    top: 10px;
-    left: 0;
-    right: 0;
-    text-align: center;
-    font-size: 9px;
-    font-weight: 700;
-    letter-spacing: 0.2em;
-    color: var(--muted, #a79fbd);
-    opacity: 0.75;
-    pointer-events: none;
-  }
-  body.touch-mode.in-game.aim-manual:not(.mouse-mode) #aim-stick-base {
-    width: clamp(88px, 24vw, 132px);
-    height: clamp(88px, 24vw, 132px);
+    left: 75vw;
+    top: calc(var(--ih) * 0.735);
+    width: calc(var(--aim-d) * 1.15);
+    height: calc(var(--aim-d) * 1.15);
+    transform: translate(-50%, -50%);
   }
   body.touch-mode.in-game.aim-manual:not(.mouse-mode) #touch-buttons {
     left: 0;
     right: 0;
     top: auto;
-    bottom: 0;
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 1.2vh);
     width: 100%;
-    height: 38%;
-    padding: 0 8px max(8px, env(safe-area-inset-bottom));
-    display: grid;
+    height: auto;
+    padding: 0 calc(2.5vw + env(safe-area-inset-left, 0px)) 0 calc(2.5vw + env(safe-area-inset-right, 0px));
     grid-template-columns: 1fr 1fr 1.15fr 0.8fr;
-    grid-template-rows: 1fr;
+    grid-template-rows: clamp(40px, 11vw, 54px);
     grid-template-areas: "swap pickup dash pause";
-    align-content: center;
-    gap: 6px;
-    background: transparent;
-    border-left: 0;
-    box-shadow: none;
+    gap: 5px;
+    transform: none;
   }
-  body.touch-mode.in-game.aim-manual:not(.mouse-mode) #touch-buttons::before { display: none; }
   body.touch-mode.in-game.aim-manual:not(.mouse-mode) .tbtn,
   body.touch-mode.in-game.aim-manual:not(.mouse-mode) .tbtn[data-act="dash"],
   body.touch-mode.in-game.aim-manual:not(.mouse-mode) .tbtn.dash {
-    height: clamp(44px, 12vw, 58px);
-    font-size: clamp(10px, 2.6vw, 14px);
+    width: 100%;
+    height: 100%;
+    font-size: clamp(9px, 2.6vw, 13px);
   }
   body.touch-mode.in-game.aim-manual:not(.mouse-mode) .tbtn[data-act="swap"] { grid-area: swap; }
   body.touch-mode.in-game.aim-manual:not(.mouse-mode) .tbtn[data-act="pickup"] { grid-area: pickup; }
   body.touch-mode.in-game.aim-manual:not(.mouse-mode) .tbtn[data-act="dash"],
   body.touch-mode.in-game.aim-manual:not(.mouse-mode) .tbtn.dash { grid-area: dash; }
   body.touch-mode.in-game.aim-manual:not(.mouse-mode) .tbtn[data-act="pause"] { grid-area: pause; }
+
+  /* Keep the rotate hint out of the HUD/controls (top black band). */
+  body.touch-mode #rotate-hint {
+    top: calc(env(safe-area-inset-top, 0px) + 58px);
+    bottom: auto;
+    font-size: 8px;
+    padding: 4px 8px;
+    max-width: 92vw;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
 }
 
 /* ------------------------------------------------------------------ */
 /* Aim settings: floating button + modal sheet (desktop + touch)      */
 /* Button shows only on menu / pause; hidden during play/upgrade/over. */
 /* ------------------------------------------------------------------ */
+#btn-fullscreen-touch {
+  display: none;
+  position: absolute;
+  top: max(8px, env(safe-area-inset-top, 0px));
+  left: max(8px, env(safe-area-inset-left, 0px));
+  z-index: 10;
+  align-items: center;
+  justify-content: center;
+  min-height: 38px;
+  padding: 6px 12px;
+  font: inherit;
+  font-size: 10px;
+  font-weight: 900;
+  line-height: 1;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--cyan);
+  background: rgba(20, 18, 28, 0.9);
+  border: 2px solid var(--cyan);
+  border-radius: 4px;
+  box-shadow: 0 3px 0 rgba(0, 0, 0, 0.55);
+  cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+}
+#btn-fullscreen-touch:active { transform: translateY(2px); box-shadow: 0 1px 0 rgba(0, 0, 0, 0.55); }
+body.touch-mode.in-menu #btn-fullscreen-touch,
+body.touch-mode.in-pause #btn-fullscreen-touch { display: flex; }
+
 #settings-btn {
   display: none;
   position: absolute;
-  top: 8px;
-  right: 8px;
+  top: max(8px, env(safe-area-inset-top, 0px));
+  right: max(8px, env(safe-area-inset-right, 0px));
   z-index: 10;
   flex-direction: column;
   align-items: center;

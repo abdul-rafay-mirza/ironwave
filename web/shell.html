@@ -2,7 +2,10 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <title>IRONWAVE — Play in your browser</title>
   <meta name="description" content="IRONWAVE: a top-down pixel-art arena wave shooter. Survive endless waves, grab guns, stack upgrades, scrap the Foreman. Play free in your browser.">
   <meta name="theme-color" content="#15121f">
@@ -219,10 +222,13 @@
           <div class="load-hint">
             <b>CLICK / TAP THE GAME ONCE</b> TO ENABLE SOUND<br>
             DESKTOP: WASD MOVE &nbsp;//&nbsp; MOUSE AIM + FIRE &nbsp;//&nbsp; SPACE DASH &nbsp;//&nbsp; E GUN &nbsp;//&nbsp; Q SWAP<br>
-            PHONE / TABLET: LEFT STICK MOVES, AUTO-AIM FIRES, BUTTONS FOR DASH / GUN / SWAP
+            PHONE / TABLET: FULLSCREEN BUTTON ON TITLE/PAUSE &nbsp;//&nbsp; LEFT STICK MOVES &nbsp;//&nbsp; RIGHT AIM STICK IN MANUAL MODE
           </div>
         </div>
       </div>
+
+      <!-- Touch fullscreen toggle (shown on title / pause in touch-mode). -->
+      <button id="btn-fullscreen-touch" type="button" aria-label="Toggle fullscreen">FULLSCREEN</button>
 
       <!-- Settings button (shown on title / pause via body state classes, desktop + touch). -->
       <button id="settings-btn" type="button" aria-haspopup="dialog" aria-expanded="false" aria-label="Aim settings">
@@ -357,22 +363,74 @@
     });
 
     var fsBtn = document.getElementById('btn-fullscreen');
+    var touchFsBtn = document.getElementById('btn-fullscreen-touch');
+    function fsElement() {
+      return document.fullscreenElement || document.webkitFullscreenElement || null;
+    }
+    function updateFsButtons() {
+      var on = !!fsElement();
+      if (fsBtn) fsBtn.textContent = on ? 'EXIT FULLSCREEN' : 'FULLSCREEN';
+      if (touchFsBtn) touchFsBtn.textContent = on ? 'EXIT FULLSCREEN' : 'FULLSCREEN';
+    }
+    function syncViewportVars() {
+      var h = window.innerHeight || document.documentElement.clientHeight || 0;
+      var w = window.innerWidth || document.documentElement.clientWidth || 0;
+      if (h > 0) document.documentElement.style.setProperty('--iw-vh', Math.round(h) + 'px');
+      if (w > 0) document.documentElement.style.setProperty('--iw-vw', Math.round(w) + 'px');
+    }
+    window.__iwSyncViewport = syncViewportVars;
+    syncViewportVars();
+    window.addEventListener('resize', syncViewportVars);
+    function lockTouchLandscape() {
+      try {
+        if (document.body.classList.contains('touch-mode') && screen.orientation && screen.orientation.lock) {
+          var lp = screen.orientation.lock('landscape');
+          if (lp && lp.catch) lp.catch(function () {});
+        }
+      } catch (e) {}
+    }
+    function unlockTouchOrientation() {
+      try {
+        if (screen.orientation && screen.orientation.unlock) screen.orientation.unlock();
+      } catch (e) {}
+    }
+    function refreshAfterViewportChange() {
+      syncViewportVars();
+      try { window.dispatchEvent(new Event('resize')); } catch (e) {}
+    }
     window.__iwToggleFullscreen = function () {
       try {
-        if (!document.fullscreenElement) {
-          if (stage.requestFullscreen) {
-            var p = stage.requestFullscreen();
-            if (p && p.catch) p.catch(function () {});
-          } else if (stage.webkitRequestFullscreen) {
-            stage.webkitRequestFullscreen();
+        if (!fsElement()) {
+          var req = stage.requestFullscreen || stage.webkitRequestFullscreen;
+          if (!req) {
+            toast('FULLSCREEN IS NOT SUPPORTED IN THIS BROWSER');
+            return;
           }
-        } else if (document.exitFullscreen) {
-          var q = document.exitFullscreen();
-          if (q && q.catch) q.catch(function () {});
+          var p = req.call(stage);
+          if (p && p.then) {
+            p.then(function () {
+              lockTouchLandscape();
+              setTimeout(refreshAfterViewportChange, 120);
+              setTimeout(refreshAfterViewportChange, 420);
+            }).catch(function () {
+              toast('FULLSCREEN WAS BLOCKED BY THE BROWSER');
+            });
+          } else {
+            lockTouchLandscape();
+            setTimeout(refreshAfterViewportChange, 120);
+            setTimeout(refreshAfterViewportChange, 420);
+          }
+        } else {
+          var exit = document.exitFullscreen || document.webkitExitFullscreen;
+          if (exit) {
+            var q = exit.call(document);
+            if (q && q.catch) q.catch(function () {});
+          }
+          unlockTouchOrientation();
         }
       } catch (e) { /* fullscreen requires a user gesture in most browsers */ }
     };
-    fsBtn.addEventListener('click', window.__iwToggleFullscreen);
+    if (fsBtn) fsBtn.addEventListener('click', window.__iwToggleFullscreen);
     // Handle F11 and Shift+Enter directly in the keydown gesture (browsers only allow
     // fullscreen from a user gesture). Capture phase prevents duplicate C-side toggles
     // and stops Shift+Enter from activating menu buttons.
@@ -383,10 +441,15 @@
         if (!e.repeat) window.__iwToggleFullscreen();
       }
     }, true);
-    document.addEventListener('fullscreenchange', function () {
-      fsBtn.textContent = document.fullscreenElement ? 'EXIT FULLSCREEN' : 'FULLSCREEN';
+    function onFsChange() {
+      updateFsButtons();
+      syncViewportVars();
+      setTimeout(refreshAfterViewportChange, 80);
+      setTimeout(refreshAfterViewportChange, 350);
       focusGame();
-    });
+    }
+    document.addEventListener('fullscreenchange', onFsChange);
+    document.addEventListener('webkitfullscreenchange', onFsChange);
 
     var queryParams = new URLSearchParams(location.search);
     var Module = {
@@ -438,6 +501,18 @@
       onRuntimeInitialized: function () {
         window.__iwRuntimeReady = true;
         barEl.style.width = '100%';
+        setTimeout(function () {
+          syncViewportVars();
+          if (document.body.classList.contains('touch-mode')) {
+            try { window.dispatchEvent(new Event('resize')); } catch (e) {}
+          }
+        }, 100);
+        setTimeout(function () {
+          syncViewportVars();
+          if (document.body.classList.contains('touch-mode')) {
+            try { window.dispatchEvent(new Event('resize')); } catch (e) {}
+          }
+        }, 600);
         if (window.__iwNoWebGL) {
           // Firefox/LibreWolf with WebGL disabled still "loads" the wasm, but nothing can draw.
           overlay.classList.remove('hidden');
@@ -528,7 +603,15 @@
 
     function enableTouchMode() {
       if (touchDisabledByQuery) return;
-      if (!document.body.classList.contains('touch-mode')) document.body.classList.add('touch-mode');
+      if (!document.body.classList.contains('touch-mode')) {
+        document.body.classList.add('touch-mode');
+        // Resize the Emscripten canvas buffer to the full viewport so the
+        // adaptive touch layout fills the screen without distortion.
+        setTimeout(function () {
+          if (window.__iwSyncViewport) window.__iwSyncViewport();
+          try { window.dispatchEvent(new Event('resize')); } catch (e) {}
+        }, 40);
+      }
     }
     // Real touch/pen input (re)enters touch mode: on-screen controls + touch aiming.
     function enterTouchInput() {
@@ -790,6 +873,8 @@
       });
     }
     bindTap(settingsBtn, function () { openSettings(); });
+    var touchFsBtnBind = document.getElementById('btn-fullscreen-touch');
+    bindTap(touchFsBtnBind, function () { if (window.__iwToggleFullscreen) window.__iwToggleFullscreen(); });
     bindTap(aimCloseBtn, function () { closeSettings(); });
     for (var ac = 0; ac < aimCards.length; ac++) {
       (function (card) {
@@ -888,6 +973,19 @@
       new MutationObserver(syncUiState).observe(document.body, { attributes: true, attributeFilter: ['class'] });
     }
     updateAimModeUI();
+    if (window.__iwSyncViewport) window.__iwSyncViewport();
+    function syncTouchLayout() {
+      if (window.__iwSyncViewport) window.__iwSyncViewport();
+      if (document.body.classList.contains('touch-mode')) {
+        try { window.dispatchEvent(new Event('resize')); } catch (e) {}
+      }
+    }
+    window.addEventListener('orientationchange', function () {
+      setTimeout(syncTouchLayout, 80);
+      setTimeout(syncTouchLayout, 350);
+    });
+    setTimeout(syncTouchLayout, 150);
+    setTimeout(syncTouchLayout, 900);
   })();
 </script>
 {{{ SCRIPT }}}

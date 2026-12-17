@@ -30,6 +30,11 @@ EM_JS(float, WebTouchGet, (int idx), {
     if (idx === 7) return t.desktopAuto ? 1.0 : 0.0;
     if (idx === 8) return t.aimDirX || 0.0;
     if (idx === 9) return t.aimDirY || 0.0;
+    /* 10 = touch overlay layout active (fullscreen adaptive canvas like Android). */
+    if (idx === 10) {
+        var b = document.body;
+        return (b && b.classList.contains('touch-mode')) ? 1.0 : 0.0;
+    }
     return 0.0;
 });
 EM_JS(int, WebTouchConsume, (int idx), {
@@ -572,10 +577,11 @@ static bool InArena(Vector2 pos) {
     return pos.x >= WALL_T && pos.x <= WORLD_W - WALL_T && pos.y >= WALL_T && pos.y <= WORLD_H - WALL_T;
 }
 
-/* Menus/overlays keep their original 640x360 layout; on Android's wider canvas
- * they are centred horizontally as a group (input uses the same offset). */
+/* Menus/overlays keep their original 640x360 layout; on Android's and touch
+ * web's wider adaptive canvas they are centred horizontally as a group (input
+ * uses the same offset). Desktop web keeps uiOffX = 0. */
 static void BeginUiSpace(void) {
-#if defined(PLATFORM_ANDROID)
+#if defined(PLATFORM_ANDROID) || defined(PLATFORM_WEB)
     if (uiOffX != 0.0f) {
         Camera2D cam = { .offset = { uiOffX, 0.0f }, .target = { 0.0f, 0.0f }, .rotation = 0.0f, .zoom = 1.0f };
         BeginMode2D(cam);
@@ -585,10 +591,22 @@ static void BeginUiSpace(void) {
 #endif
 }
 static void EndUiSpace(void) {
-#if defined(PLATFORM_ANDROID)
+#if defined(PLATFORM_ANDROID) || defined(PLATFORM_WEB)
     if (uiOffX != 0.0f) EndMode2D();
 #endif
 }
+
+#if defined(PLATFORM_WEB)
+/* Touch web mirrors Android's edge-to-edge adaptive canvas width (360 high). */
+static int WebCalcViewW(int sw, int sh) {
+    if (sw < 1) sw = 1;
+    if (sh < 1) sh = 1;
+    int w = (int)lroundf(360.0f * (float)sw / (float)sh);
+    if (w < 640) w = 640;
+    if (w > 1000) w = 1000;
+    return w;
+}
+#endif
 
 /* ------------------------------------------------------------------------- */
 /*  Native Android touch controls (overlaid on the fullscreen game)           */
@@ -4928,35 +4946,51 @@ static void DrawHud(void) {
     /* ---- first-run hint strip ---- */
     if (hintTimer > 0.0f && gameState == ST_PLAYING && !bot.enabled) {
         float a = Clampf(hintTimer, 0.0f, 1.0f);
+        bool topTouchHint = false;
 #if defined(PLATFORM_ANDROID)
-        /* Android: centred just below the wave panel so touch controls, HUD
-         * panels and the system gesture area never cover the hint. */
-        const char *hintText = webTouchActive
-            ? ((nativeAimMode == 1) ? "L STICK MOVE // R STICK AIM+FIRE // DASH // GUN // SWAP"
-                                     : "JOYSTICK MOVE  //  AUTO-AIM FIRE  //  DASH  //  GUN  //  SWAP")
-            : "WASD MOVE  LMB FIRE  SPACE DASH  E TAKE GUN  Q SWAP";
-        float hintCx = (float)viewW * 0.5f;
-        int hintW = TextWidthPx(hintText, 1) + 14;
-        if (hintW < 320) hintW = 320;
-        if (hintW > viewW - 16) hintW = viewW - 16;
-        int hintY = 56;
-        DrawPanelBox((int)(hintCx - (float)hintW * 0.5f), hintY, hintW, 15, FadeC(C_PANEL, a * 0.92f), FadeC(C_BORDER, a), FadeC(C_AMBER, a));
-        DrawTextPxCentered(hintText, hintCx, (float)hintY + 4.0f, 1, FadeC(C_CREAM, a * 0.92f));
+        topTouchHint = true;
+#elif defined(PLATFORM_WEB)
+        topTouchHint = (WebTouchGet(10) > 0.5f);
+#endif
+        (void)topTouchHint;
+#if defined(PLATFORM_ANDROID) || defined(PLATFORM_WEB)
+        if (topTouchHint) {
+            /* Touch layouts (Android / mobile web): centred just below the wave
+             * panel so overlay controls, HUD panels and gesture areas never cover it. */
+#if defined(PLATFORM_ANDROID)
+            const char *hintText = webTouchActive
+                ? ((nativeAimMode == 1) ? "L STICK MOVE // R STICK AIM+FIRE // DASH // GUN // SWAP"
+                                         : "JOYSTICK MOVE  //  AUTO-AIM FIRE  //  DASH  //  GUN  //  SWAP")
+                : "WASD MOVE  LMB FIRE  SPACE DASH  E TAKE GUN  Q SWAP";
 #else
-        float hintCx = 384.0f;
-        int hintW = 320;
-        int hintY = 338;
-        DrawPanelBox((int)(hintCx - (float)hintW * 0.5f), hintY, hintW, 15, FadeC(C_PANEL, a * 0.92f), FadeC(C_BORDER, a), FadeC(C_AMBER, a));
+            const char *hintText = (WebTouchGet(3) > 0.5f)
+                ? "L STICK MOVE // R STICK AIM+FIRE // DASH // GUN // SWAP"
+                : "JOYSTICK MOVE  //  AUTO-AIM FIRE  //  DASH  //  GUN  //  SWAP";
+#endif
+            float hintCx = (float)viewW * 0.5f;
+            int hintW = TextWidthPx(hintText, 1) + 14;
+            if (hintW < 320) hintW = 320;
+            if (hintW > viewW - 16) hintW = viewW - 16;
+            int hintY = 56;
+            DrawPanelBox((int)(hintCx - (float)hintW * 0.5f), hintY, hintW, 15, FadeC(C_PANEL, a * 0.92f), FadeC(C_BORDER, a), FadeC(C_AMBER, a));
+            DrawTextPxCentered(hintText, hintCx, (float)hintY + 4.0f, 1, FadeC(C_CREAM, a * 0.92f));
+        } else
+#endif
+        {
+            float hintCx = 384.0f;
+            int hintW = 320;
+            int hintY = 338;
+            DrawPanelBox((int)(hintCx - (float)hintW * 0.5f), hintY, hintW, 15, FadeC(C_PANEL, a * 0.92f), FadeC(C_BORDER, a), FadeC(C_AMBER, a));
 #if defined(PLATFORM_WEB)
-        if (!webTouchActive && WebTouchGet(7) > 0.5f) DrawTextPxCentered("WASD MOVE  AUTO-AIM FIRE  SPACE DASH  E GUN  Q SWAP", hintCx, (float)hintY + 4.0f, 1, FadeC(C_CREAM, a * 0.92f));
-        else if (webTouchActive && WebTouchGet(3) > 0.5f) DrawTextPxCentered("LEFT MOVE // R STICK AIM+FIRE // DASH // GUN // SWAP", hintCx, (float)hintY + 4.0f, 1, FadeC(C_CREAM, a * 0.92f));
-        else if (webTouchActive) DrawTextPxCentered("JOYSTICK MOVE  //  AUTO-AIM FIRE  //  DASH  //  GUN  //  SWAP", hintCx, (float)hintY + 4.0f, 1, FadeC(C_CREAM, a * 0.92f));
-        else DrawTextPxCentered("WASD MOVE  LMB FIRE  SPACE DASH  E TAKE GUN  Q SWAP", hintCx, (float)hintY + 4.0f, 1, FadeC(C_CREAM, a * 0.92f));
+            if (!webTouchActive && WebTouchGet(7) > 0.5f) DrawTextPxCentered("WASD MOVE  AUTO-AIM FIRE  SPACE DASH  E GUN  Q SWAP", hintCx, (float)hintY + 4.0f, 1, FadeC(C_CREAM, a * 0.92f));
+            else if (webTouchActive && WebTouchGet(3) > 0.5f) DrawTextPxCentered("LEFT MOVE // R STICK AIM+FIRE // DASH // GUN // SWAP", hintCx, (float)hintY + 4.0f, 1, FadeC(C_CREAM, a * 0.92f));
+            else if (webTouchActive) DrawTextPxCentered("JOYSTICK MOVE  //  AUTO-AIM FIRE  //  DASH  //  GUN  //  SWAP", hintCx, (float)hintY + 4.0f, 1, FadeC(C_CREAM, a * 0.92f));
+            else DrawTextPxCentered("WASD MOVE  LMB FIRE  SPACE DASH  E TAKE GUN  Q SWAP", hintCx, (float)hintY + 4.0f, 1, FadeC(C_CREAM, a * 0.92f));
 #else
-        if (nativeAimMode == 0) DrawTextPxCentered("WASD MOVE  AUTO-AIM  SPACE DASH  E TAKE GUN  Q SWAP", hintCx, (float)hintY + 4.0f, 1, FadeC(C_CREAM, a * 0.92f));
-        else DrawTextPxCentered("WASD MOVE  LMB FIRE  SPACE DASH  E TAKE GUN  Q SWAP", hintCx, (float)hintY + 4.0f, 1, FadeC(C_CREAM, a * 0.92f));
+            if (nativeAimMode == 0) DrawTextPxCentered("WASD MOVE  AUTO-AIM  SPACE DASH  E TAKE GUN  Q SWAP", hintCx, (float)hintY + 4.0f, 1, FadeC(C_CREAM, a * 0.92f));
+            else DrawTextPxCentered("WASD MOVE  LMB FIRE  SPACE DASH  E TAKE GUN  Q SWAP", hintCx, (float)hintY + 4.0f, 1, FadeC(C_CREAM, a * 0.92f));
 #endif
-#endif
+        }
     }
 
     /* ---- debug overlay (F3) ---- */
@@ -6073,18 +6107,61 @@ static void GameFrame(void) {
     AndroidUpdateTouch();
     windowMouseRaw = androidMousePos;
 #else
+#if defined(PLATFORM_WEB)
+    /* Mobile/tablet web mirrors the Android APK: full-viewport adaptive canvas
+     * whose width tracks the screen aspect (clamped 640..1000). Desktop web
+     * keeps the fixed 640x360 canvas inside its 16:9 stage. */
+    bool webTouchLayout = WebTouchGet(10) > 0.5f;
+    int wantW = webTouchLayout ? WebCalcViewW(sw, sh) : VW;
+    if (wantW != viewW || renderTarget.texture.width != wantW) {
+        viewW = wantW;
+        if (renderTarget.texture.id != 0) UnloadRenderTexture(renderTarget);
+        renderTarget = LoadRenderTexture(viewW, VH);
+        SetTextureFilter(renderTarget.texture, TEXTURE_FILTER_POINT);
+    }
+    uiOffX = webTouchLayout ? (float)(viewW - VW) * 0.5f : 0.0f;
+#else
     viewW = VW;
     uiOffX = 0.0f;
-    gameViewScale = fminf((float)sw / (float)VW, (float)sh / (float)VH);
-    gameViewport.width = (float)VW * gameViewScale;
+#endif
+#if defined(PLATFORM_WEB)
+    gameViewScale = fminf((float)sw / (float)viewW, (float)sh / (float)VH);
+    if (gameViewScale < 0.01f) gameViewScale = 0.01f;
+    windowMouseRaw = GetMousePosition();
+    if (webTouchLayout) {
+        /* Touch stage fills the window with the same aspect as the canvas
+         * buffer: uniform-fit centered (landscape fills edge-to-edge; very
+         * tall portrait letterboxes the 16:9-style view without squashing). */
+        gameViewport.width = (float)viewW * gameViewScale;
+        gameViewport.height = (float)VH * gameViewScale;
+        gameViewport.x = ((float)sw - gameViewport.width) * 0.5f;
+        gameViewport.y = ((float)sh - gameViewport.height) * 0.5f;
+        virtualMouse = V2((windowMouseRaw.x - gameViewport.x) / gameViewScale,
+                          (windowMouseRaw.y - gameViewport.y) / gameViewScale);
+    } else {
+        /* Desktop web: draw the virtual canvas across the whole Emscripten
+         * buffer and let CSS fit the buffer into the 16:9 stage; mapping the
+         * mouse with separate axis scales keeps aiming/clicking exact. */
+        gameViewport = (Rectangle){ 0.0f, 0.0f, (float)sw, (float)sh };
+        float webScaleX = (float)sw / (float)viewW;
+        float webScaleY = (float)sh / (float)VH;
+        if (webScaleX < 0.01f) webScaleX = 0.01f;
+        if (webScaleY < 0.01f) webScaleY = 0.01f;
+        virtualMouse = V2(windowMouseRaw.x / webScaleX, windowMouseRaw.y / webScaleY);
+    }
+#else
+    gameViewScale = fminf((float)sw / (float)viewW, (float)sh / (float)VH);
+    if (gameViewScale < 0.01f) gameViewScale = 0.01f;
+    gameViewport.width = (float)viewW * gameViewScale;
     gameViewport.height = (float)VH * gameViewScale;
     gameViewport.x = ((float)sw - gameViewport.width) * 0.5f;
     gameViewport.y = ((float)sh - gameViewport.height) * 0.5f;
     windowMouseRaw = GetMousePosition();
-#endif
     virtualMouse = V2((windowMouseRaw.x - gameViewport.x) / gameViewScale,
                       (windowMouseRaw.y - gameViewport.y) / gameViewScale);
-#if defined(PLATFORM_ANDROID)
+#endif
+#endif
+#if defined(PLATFORM_ANDROID) || defined(PLATFORM_WEB)
     /* Menus/overlays are drawn in the 640x360 layout space shifted by uiOffX. */
     if (gameState != ST_PLAYING) virtualMouse.x -= uiOffX;
 #endif

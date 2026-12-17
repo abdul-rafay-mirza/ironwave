@@ -96,7 +96,9 @@ in `packaging/`. See the README and `AGENTS.md` for details.
   on Linux/source builds, `~/.var/app/io.github.ironwave.IRONWAVE/data/ironwave/ironwave.sav`
   in the Flatpak, and browser `localStorage` on the web build.
 - **Web build**: first load fetches about 13 MB of assets (`index.data`). It requires a modern
-  browser with WebAssembly + WebGL. On phones, landscape orientation is recommended.
+  browser with WebAssembly + WebGL. On phones/tablets the web build fills the screen
+  edge-to-edge with overlay controls like the Android APK; tap **FULLSCREEN** on the title or
+  pause screen (landscape orientation is recommended and locked on supported browsers).
 - **Single-player only.** No online play, no gamepad support yet.
 
 ## License and credits

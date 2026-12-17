@@ -70,7 +70,7 @@ synthesized 3-track synthwave soundtrack plus 23 sound effects made with numpy.
     </td>
     <td width="50%" align="center">
       <img src="docs/screenshots/mobile.png" alt="IRONWAVE mobile layout with joystick, DASH, GUN, SWAP and pause buttons"><br>
-      <sub><b>Phone / tablet browser — dual-stick Manual Aim</b> — left stick moves, right AIM stick aims &amp; fires; Settings switches Automatic/Manual</sub>
+      <sub><b>Phone / tablet browser — fullscreen dual-stick Manual Aim</b> — edge-to-edge adaptive canvas with overlay controls like Android; right AIM stick sits above SWAP/GUN/DASH/II</sub>
     </td>
   </tr>
   <tr>
@@ -172,18 +172,24 @@ Menus work with the keyboard as well: **Enter** confirms, **Esc** goes back, **W
 arrow keys move the selection. The title screen has clickable **Start Run**, **How to Play**,
 and **Quit** buttons, and the pause and game-over screens have clickable buttons too.
 
-**Phone / tablet (browser & Android):** touch controls appear while playing — drag the left
-**MOVE** joystick to move and use **DASH / GUN / SWAP / II** for dash, crate pickup, weapon
-swap, and pause. Open **SETTINGS** on the title or pause screen to choose the aiming mode:
+**Phone / tablet (browser & Android):** the mobile web version now mirrors the Android APK —
+the game canvas fills the whole screen edge-to-edge with an adaptive aspect ratio (no squashing
+or side rails) and translucent controls overlay the arena. Tap **FULLSCREEN** on the title or
+pause screen to hide the browser chrome (fullscreen also tries to lock landscape orientation).
+Drag the left **MOVE** joystick to move and use **SWAP / GUN / DASH / II** on the right for
+weapon swap, crate pickup, dash, and pause. Open **SETTINGS** on the title or pause screen to
+choose the aiming mode:
 
 - **Automatic Aim**: the game aims and fires at the nearest enemy in range (default on touch).
-- **Manual Aim (dual-stick)**: a second **AIM** joystick appears on the right side — directly above the
-  SWAP/GUN/DASH/II action pad on Android, and at the top of the right control rail on mobile web.
-  Push it in a direction to aim and fire; release/center it to stop shooting. The left MOVE
-  stick works at the same time, so you can move and aim with two thumbs. Settings on touch
-  are saved in browser `localStorage` / on-device for Android.
+- **Manual Aim (dual-stick)**: a second **AIM** joystick appears on the **right side, directly
+  above the SWAP/GUN/DASH/II action pad** (same placement on mobile web and Android). Push it
+  in a direction to aim and fire; release/center it to stop shooting. The left MOVE stick works
+  at the same time, so you can move and aim with two thumbs. Settings on touch are saved in
+  browser `localStorage` / on-device for Android.
 
-Tap menu buttons and upgrade cards as usual. Landscape orientation is recommended.
+Tap menu buttons and upgrade cards as usual. **Landscape orientation is strongly recommended**
+and rotates to fill the screen in fullscreen; portrait shows a rotate hint and keeps the game
+un-squashed (letterboxed) with controls below it.
 
 **Desktop (native Linux/Windows and desktop web):** open **SETTINGS** on the title or pause
 screen to choose between:

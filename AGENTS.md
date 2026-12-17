@@ -123,9 +123,14 @@ make verify-audio verify-sprites
     synthetic click events are untrusted (`isTrusted=false`) and must never trigger mouse
     mode. CSS hides `#touch` under `body.mouse-mode` and when `in-game` is absent.
   - Touch layout lives in `web/touch.css` (loaded after the inline shell CSS, copied by
-    `web/build.sh`): in-game landscape puts the joystick and action buttons in dedicated
-    left/right rails OUTSIDE the 16:9 canvas; portrait uses a bottom dock; the canvas, HUD,
-    weapons panel and minimap must never be covered by touch controls.
+    `web/build.sh`) and mirrors the Android APK: the stage/canvas fill the whole viewport
+    (`--iw-vh` synced to `window.innerHeight`), C renders an adaptive `viewW`
+    (`WebCalcViewW`, 640..1000, `WebTouchGet(10)` = touch layout) with `uiOffX` centering
+    640-wide menus, and controls overlay the arena translucently: MOVE bottom-left, 2x2
+    SWAP/GUN/DASH/II pad bottom-right above the minimap, AIM directly above that pad in
+    manual mode. Portrait letterboxes the game without squashing and puts controls below it.
+    Touch layout also shows `#btn-fullscreen-touch` (title/pause) and requests landscape
+    orientation lock when entering fullscreen.
   - Web aim Settings: `web/shell.html` has an HTML SETTINGS button + modal (shown on title and
     pause for both desktop and touch) with two independent localStorage keys:
     touch `ironwave_aim_mode_v1` (default `auto`) and desktop
@@ -134,12 +139,14 @@ make verify-audio verify-sprites
     `AIMING // TOUCH` or `AIMING // DESKTOP`. C's `WebSetUiMode(state)` sets body classes
     `in-menu/in-game/in-upgrade/in-pause/in-gameover` + `data-state`; `WebTouchGet` indices:
     0 active, 1/2 moveX/Y, 3 touch manual, 4 touch aiming, 5/6 legacy aimX/Y, 7 desktopAuto,
-    8/9 touch aimDirX/Y. In manual touch play, a right-side **AIM joystick** (`#aim-stick-zone`,
-    upper right rail landscape / upper dock portrait, only `in-game.aim-manual`) sets
+    8/9 touch aimDirX/Y, 10 touch layout active. In manual touch play, a right-side **AIM
+    joystick** (`#aim-stick-zone`, directly above the action pad, only `in-game.aim-manual`) sets
     `aiming/aimDirX/aimDirY`; firing happens only while it is held (line/reticle drawn by
     `DrawWebManualAim`), and arena touches do nothing. Auto mode hides the aim stick and
     keeps nearest-enemy auto-aim. Desktop web automatic aim locks nearest enemy within 330px
-    and hides the crosshair.
+    and hides the crosshair. Desktop web blits the virtual canvas across the full Emscripten
+    buffer (CSS fits it into the 16:9 stage) with separate axis mouse scales so resizing never
+    squashes gameplay.
   - Do not break non-web compilation: guard Emscripten-specific code with
     `#if defined(PLATFORM_WEB)` and provide native stubs.
 - **Native Android (`PLATFORM_ANDROID`)**: the app in `packaging/android-native/` is the
