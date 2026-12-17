@@ -289,13 +289,12 @@ adb exec-out screencap -p > "$OUT/title-after-relaunch.png" || true
 # ---------------------------------------------------------------------------
 for _ in 1 2 3; do
   tap_phys "$START_X" "$START_Y"
-  sleep 2
+  sleep 0.8
   if log_has 'IRONWAVE: wave 1 start'; then break; fi
 done
-sleep 2.5
-adb exec-out screencap -p > "$OUT/gameplay-manual.png" || true
-
-cp -f "$OUT/gameplay-manual.png" "$OUT/manual-idle.png" 2>/dev/null || true
+sleep 0.5
+adb exec-out screencap -p > "$OUT/manual-idle.png" || true
+cp -f "$OUT/manual-idle.png" "$OUT/gameplay-manual.png" 2>/dev/null || true
 
 # Pick an enemy in the screenshot as the aim direction target (optional, needs
 # Pillow): detect red/orange enemy pixels away from HUD/controls/player and
@@ -304,8 +303,9 @@ AIM_TGT_X="$((PLAYER_SX + 160))"
 AIM_TGT_Y="$PLAYER_SY"
 AIM_SRC="fallback"
 if python3 -c "import PIL" 2>/dev/null; then
-  adb exec-out screencap -p > "$OUT/pre-aim.png" || true
-  DET="$(python3 - "$OUT/pre-aim.png" "$VP_X" "$VP_Y" "$VP_W" "$VP_H" <<'PY'
+  for _ in 1 2 3 4; do
+    adb exec-out screencap -p > "$OUT/pre-aim.png" || true
+    DET="$(python3 - "$OUT/pre-aim.png" "$VP_X" "$VP_Y" "$VP_W" "$VP_H" <<'PY'
 import sys
 try:
     from PIL import Image
@@ -318,14 +318,15 @@ px = im.load()
 pcx, pcy = vx + vw * 0.5, vy + vh * 0.5
 pts = []
 x0, x1 = int(vx + vw * 0.06), int(vx + vw * 0.94)
-y0, y1 = int(vy + vh * 0.24), int(vy + vh * 0.86)
+y0, y1 = int(vy + vh * 0.24), int(vy + vh * 0.88)
 for y in range(y0, y1, 2):
     for x in range(x0, x1, 2):
-        if x < vx + vw * 0.26 and y > vy + vh * 0.52: continue   # move stick area
+        if x < vx + vw * 0.26 and y > vy + vh * 0.52: continue   # move stick
         if x > vx + vw * 0.79 and y > vy + vh * 0.38: continue   # action pad
-        if (x - pcx) ** 2 + (y - pcy) ** 2 < (vh * 0.15) ** 2: continue  # player
+        if (x - pcx) ** 2 + (y - pcy) ** 2 < (vh * 0.06) ** 2: continue  # player sprite
         r, g, b = px[x, y]
-        if r >= 185 and r - g >= 55 and r - b >= 80 and g <= 190 and b <= 140:
+        # Grunt/wave-1 enemy palette (red/orange body); excludes crate label text and amber UI.
+        if r >= 180 and g <= 125 and r - g >= 80 and r - b >= 60:
             pts.append((x, y))
 clusters = []
 for x, y in pts:
@@ -339,16 +340,19 @@ for x, y in pts:
         clusters.append([x, y, 1])
 clusters.sort(key=lambda c: c[2], reverse=True)
 for c in clusters:
-    if c[2] >= 6:
+    if c[2] >= 8:
         print(int(round(c[0] / c[2])), int(round(c[1] / c[2])))
         break
 PY
 )"
-  if [ -n "${DET:-}" ]; then
-    read -r AIM_TGT_X AIM_TGT_Y <<< "$DET"
-    AIM_SRC="detected"
-    echo "==> Detected enemy direction target: ($AIM_TGT_X, $AIM_TGT_Y)"
-  fi
+    if [ -n "${DET:-}" ]; then
+      read -r AIM_TGT_X AIM_TGT_Y <<< "$DET"
+      AIM_SRC="detected"
+      echo "==> Detected enemy direction target: ($AIM_TGT_X, $AIM_TGT_Y)"
+      break
+    fi
+    sleep 0.25
+  done
 fi
 # Push the right AIM joystick from its centre toward the enemy direction.
 read -r AIM_START_X AIM_START_Y AIM_END_X AIM_END_Y < <(
@@ -362,12 +366,12 @@ print(int(round(acx)), int(round(acy)), int(round(acx + dx * ar * 0.88)), int(ro
 PY
 )
 echo "==> Pushing AIM stick ($AIM_START_X,$AIM_START_Y) -> ($AIM_END_X,$AIM_END_Y) [$AIM_SRC]"
-adb shell input swipe "$AIM_START_X" "$AIM_START_Y" "$AIM_END_X" "$AIM_END_Y" 2200 >/dev/null 2>&1 &
+adb shell input swipe "$AIM_START_X" "$AIM_START_Y" "$AIM_END_X" "$AIM_END_Y" 1800 >/dev/null 2>&1 &
 SWEEP_PID=$!
-sleep 1.3
+sleep 1.1
 adb exec-out screencap -p > "$OUT/manual-aiming.png" || true
 wait "$SWEEP_PID" 2>/dev/null || true
-sleep 1.0
+sleep 0.7
 adb exec-out screencap -p > "$OUT/manual-after-release.png" || true
 
 # ---------------------------------------------------------------------------
@@ -410,8 +414,10 @@ for _ in 1 2 3; do
   sleep 1.2
   if log_has 'IRONWAVE: resume game'; then break; fi
 done
-sleep 4
+sleep 1.6
 adb exec-out screencap -p > "$OUT/auto-play.png" || true
+sleep 2.4
+adb exec-out screencap -p > "$OUT/auto-play2.png" || true
 
 PID3="$(adb shell pidof "$APP_ID" 2>/dev/null | tr -d '\r' | head -n 1)"
 echo "pid after gameplay=$PID3" | tee "$OUT/pid-after.txt"
