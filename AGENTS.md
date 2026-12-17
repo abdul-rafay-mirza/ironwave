@@ -126,6 +126,13 @@ make verify-audio verify-sprites
     `web/build.sh`): in-game landscape puts the joystick and action buttons in dedicated
     left/right rails OUTSIDE the 16:9 canvas; portrait uses a bottom dock; the canvas, HUD,
     weapons panel and minimap must never be covered by touch controls.
+  - Touch-web aim Settings: `web/shell.html` has an HTML SETTINGS button + modal (touch-mode
+    only, shown on menu/pause) persisted in `localStorage` (`ironwave_aim_mode_v1`), with
+    `iwTouch.manual/aiming/aimX/aimY`. C's `WebSetUiMode(state)` sets body classes
+    `in-menu/in-game/in-upgrade/in-pause/in-gameover` + `data-state`; `WebTouchGet` indices
+    3..6 expose manual/aiming/aimX/aimY. In manual web touch play, aiming/firing happen only
+    while an aim finger is held on the arena (aim line/reticle drawn by `DrawWebManualAim`);
+    auto mode keeps nearest-enemy auto-aim. Desktop web stays manual mouse aim.
   - Do not break non-web compilation: guard Emscripten-specific code with
     `#if defined(PLATFORM_WEB)` and provide native stubs.
 - **Native Android (`PLATFORM_ANDROID`)**: the app in `packaging/android-native/` is the

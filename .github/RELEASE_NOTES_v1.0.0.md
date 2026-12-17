@@ -61,8 +61,9 @@ in `packaging/`. See the README and `AGENTS.md` for details.
 - **AI-generated synthwave soundtrack**: 3 seamless looping tracks and 23 sound effects,
   synthesized by `tools/gen_audio.py` — no third-party art or audio.
 - **Cross-platform**: native Linux, Flatpak, Windows x86_64, Arch package, Android APK, and a WebAssembly
-  build that runs in modern browsers on desktop and phones (left joystick moves, auto-aim
-  fires, on-screen Dash / Gun / Swap / Pause buttons).
+  build that runs in modern browsers on desktop and phones. On phone/tablet web and Android,
+  **Settings** switches between **Automatic Aim** (auto-target + auto-fire) and **Manual Aim**
+  (hold or drag on the arena to aim and shoot with your finger; lift to stop).
 - **Single-player** (no gamepad support in v1.0).
 
 ## Controls
@@ -70,7 +71,7 @@ in `packaging/`. See the README and `AGENTS.md` for details.
 | Action | Desktop | Phone / tablet (browser) |
 |---|---|---|
 | Move | `W` `A` `S` `D` or arrow keys | Left joystick |
-| Aim / Fire | Mouse / hold left mouse button | Automatic (nearest enemy in range) |
+| Aim / Fire | Mouse / hold left mouse button | Settings → **Automatic Aim** (nearest enemy auto-fire) or **Manual Aim** (hold/drag on the arena to aim + fire; lift to stop) |
 | Dash (invulnerable) | `Space` or `Left Shift` | DASH button |
 | Swap pistol ↔ special gun | `Q` | SWAP button |
 | Take gun from a nearby supply crate | `E` | GUN button |

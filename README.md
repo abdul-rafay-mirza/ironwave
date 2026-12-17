@@ -70,7 +70,7 @@ synthesized 3-track synthwave soundtrack plus 23 sound effects made with numpy.
     </td>
     <td width="50%" align="center">
       <img src="docs/screenshots/mobile.png" alt="IRONWAVE mobile layout with joystick, DASH, GUN, SWAP and pause buttons"><br>
-      <sub><b>Phone / tablet browser</b> — joystick, auto-aim fire, and DASH / GUN / SWAP buttons</sub>
+      <sub><b>Phone / tablet browser</b> — Manual Aim mode: hold/drag on the arena to aim &amp; fire; Settings switches between Automatic and Manual aim</sub>
     </td>
   </tr>
   <tr>
@@ -163,9 +163,16 @@ arrow keys move the selection. The title screen has clickable **Start Run**, **H
 and **Quit** buttons, and the pause and game-over screens have clickable buttons too.
 
 **Phone / tablet (browser build):** touch controls appear while playing — drag the left
-joystick to move, the game auto-aims and auto-fires at the nearest enemy in range, and the
-**DASH / GUN / SWAP / II** buttons trigger dash, crate pickup, weapon swap, and pause. Tap
-menu buttons and upgrade cards as usual. Landscape orientation is recommended.
+joystick to move and use the **DASH / GUN / SWAP / II** buttons for dash, crate pickup,
+weapon swap, and pause. Tap **SETTINGS** on the title or pause screen to choose the aiming
+mode:
+
+- **Automatic Aim** (default): the game aims and fires at the nearest enemy in range.
+- **Manual Aim**: hold or drag anywhere on the arena with a finger to aim and fire; lift your
+  finger to stop shooting. The joystick still moves independently, so you can move and aim
+  with two thumbs. The setting is saved in your browser.
+
+Tap menu buttons and upgrade cards as usual. Landscape orientation is recommended.
 
 ---
 
