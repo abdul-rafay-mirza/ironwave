@@ -50,41 +50,67 @@ APK asset layout: project `assets/` is staged under APK `assets/assets/...`
 because raylib opens `assets/logo.png` via `AAssetManager_open(am, "assets/logo.png")`,
 which resolves to APK entry `assets/assets/logo.png`.
 
-## Settings & aim modes (Android only)
+## Settings & aim modes (Android + native desktop)
 
 - **Settings screen** (`ST_SETTINGS`, 640x360 pixel UI centred via `uiOffX`),
-  reachable from the Android title **SETTINGS** button and the pause overlay
-  **SETTINGS** button. Title stack is START RUN / HOW TO PLAY / SETTINGS / QUIT;
-  pause stack is RESUME / SETTINGS / RESTART / QUIT (the desktop-only FULLSCREEN
-  button is hidden on Android pause). Back / Esc returns to the originating
-  title or pause screen; music keeps playing on title and stays paused from pause.
-- **AIMING** section offers two selectable cards (large tap targets, ACTIVE
-  indicator + highlighted border):
-  - `AUTOMATIC AIM` (default): joystick moves; the game aims and fires at the
-    nearest enemy within range.
-  - `MANUAL AIM`: hold or drag anywhere on the battlefield outside the overlay
-    controls to aim from the player toward that finger's world position and fire
-    continuously; lifting the finger stops firing and keeps the last aim angle.
-    Joystick, DASH/GUN/SWAP/II buttons and multi-touch keep working. A dashed
-    amber aim line from the player and a cyan reticle ring at the finger are
-    drawn while aiming; the HUD hint strip text switches per mode.
-- **Persistence**: toggling writes `ironwave_aim.cfg` (`auto` / `manual`) in the
-  app's `internalDataPath` next to `ironwave.sav`; loaded at startup after
-  `InitSavePath()`. `SaveData`/`SAVE_MAGIC` are unchanged. Logs:
-  `IRONWAVE: aim mode default auto`, `aim mode loaded -> manual/auto`,
-  `aim mode saved -> manual/auto`.
-- **Input**: while playing, a new touch starts the joystick if inside its base
-  zone, otherwise hits an action button, otherwise (manual mode only) becomes
-  the single aim finger; touches elsewhere in auto mode are ignored. State
-  changes clear the aim finger. Synthetic-mouse mapping is unchanged for UI.
-- **Emulator smoke test**: title -> Settings -> Manual -> Back -> force-stop /
-  relaunch (verifies `aim mode loaded -> manual`) -> start run (manual) -> held
-  aim touch at a detected enemy (falls back to the open right-centre firing
-  line; `manual-play.png` shows reticle + line + bullets, `manual-after.png`
-  after lifting) -> pause II -> pause Settings ->
-  Automatic -> Back -> Resume -> `auto-play.png` (auto mode firing/score).
-  Settings screenshots: `settings-auto.png`, `settings-manual.png`,
-  `pause-settings.png`, `pause-settings-auto.png`.
+  reachable from the native title **SETTINGS** button and the pause overlay
+  **SETTINGS** button. Title stack is START RUN / HOW TO PLAY / SETTINGS / QUIT
+  (Android and native desktop; web keeps its own 3-button C title + HTML
+  settings); pause stack is RESUME / SETTINGS / RESTART / QUIT (Android hides
+  the desktop-only FULLSCREEN [F11] button; native desktop keeps it clickable
+  top-right). Back / Esc returns to the originating title or pause screen; music
+  keeps playing on title and stays paused from pause; M mute and F11 /
+  Shift+Enter fullscreen hotkeys keep working on every screen.
+- **AIMING** section offers two selectable cards (ACTIVE indicator + highlight):
+  - `AUTOMATIC AIM`: Android default — joystick moves; the game aims and fires
+    at the nearest enemy within 330px. Native desktop — WASD moves; the game
+    aims and fires at the nearest enemy in range (mouse crosshair hidden, subtle
+    amber target ring around the locked enemy, first-run hint shows AUTO-AIM).
+  - `MANUAL AIM`: Android — **dual joysticks**: left MOVE joystick (unchanged)
+    + upper-right cyan **AIM joystick**; push the right stick to aim and fire
+    continuously, release/centre to stop firing and keep last aim angle. Native
+    desktop default — mouse aims, hold left click to fire (crosshair shown).
+- **Android dual-stick layout** (`AndroidComputeControls`, window coords relative
+  to the game viewport): MOVE stick centre `(16% W, 69% H)` r=`11.5% H`; AIM
+  stick centre `(68% W, 37% H)` r=`11.5% H` (same radius, cyan ring/nub, "AIM"
+  label above). Verified no intersection of stick base/hit-zone bounding boxes
+  with health/wave/score panels, weapons panel, minimap, top hint strip, action
+  pad buttons or the other stick across 2340x1080, 2400x1080, 1920x1080,
+  2560x1600 and 2048x1536. AIM stick is drawn and hit-tested only in Manual
+  mode inside `ST_PLAYING`; Automatic mode shows only MOVE + action pad.
+- **Android manual input**: a new touch inside the MOVE stick zone controls
+  movement, inside the AIM stick zone (manual only) controls aim/fire, on an
+  action button triggers that button; touches anywhere else do nothing during
+  gameplay (the old "aim finger anywhere on arena" mechanic is removed).
+  Multi-touch by pointer ID supports move + aim + buttons simultaneously. AIM
+  stick deflection (>0.16 deadzone) aims along its normalized direction
+  (`aimTarget = player.pos + dir*100`) and fires; released/centred stops fire.
+  While deflected, a dashed amber line and cyan reticle ring are drawn along the
+  aim direction (~108 virtual px from the player). HUD hint strip switches:
+  auto `JOYSTICK MOVE // AUTO-AIM FIRE // DASH // GUN // SWAP`, manual
+  `L STICK MOVE // R STICK AIM+FIRE // DASH // GUN // SWAP`.
+- **Persistence**: toggling writes `ironwave_aim.cfg` (`auto` / `manual`):
+  - Android: `internalDataPath/ironwave_aim.cfg` next to `ironwave.sav`;
+    default automatic.
+  - Native desktop (Linux/Windows/Flatpak): `<save dir>/ironwave_aim.cfg` next
+    to `ironwave.sav` (e.g. `~/.local/share/ironwave/ironwave_aim.cfg`,
+    `$XDG_DATA_HOME/ironwave/ironwave_aim.cfg`,
+    `%APPDATA%/IRONWAVE/ironwave_aim.cfg`, fallback `./ironwave_aim.cfg`);
+    default manual so existing mouse+keyboard behavior is preserved.
+  `SaveData`/`SAVE_MAGIC` and web localStorage are unchanged. Logs:
+  `IRONWAVE: aim mode default auto/manual/automatic`,
+  `aim mode loaded -> ...`, `aim mode saved -> ...` (Android keeps the
+  `auto`/`manual` log tokens checked by the smoke test).
+- **Emulator smoke test**: title -> Settings -> Manual (new description) -> Back
+  -> force-stop / relaunch (verifies `aim mode loaded -> manual`) -> start run
+  (manual) -> `manual-idle.png` dual sticks -> push right AIM joystick toward a
+  detected enemy direction -> `manual-aiming.png` (nub deflected, line/reticle,
+  bullets/damage/score) -> release `manual-after-release.png` (reticle gone,
+  firing stopped) -> pause II -> pause Settings -> Automatic -> Back -> Resume
+  -> `auto-play.png` (auto-aim/fire, no AIM stick). Geometry overlap check runs
+  in-script (exits non-zero on any intersection). Settings screenshots:
+  `settings-auto.png`, `settings-manual.png`, `pause-settings.png`,
+  `pause-settings-auto.png`.
 
 ## Android-specific game changes (`src/main.c`)
 

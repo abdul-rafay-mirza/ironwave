@@ -3,8 +3,9 @@
 # (reactivecircus/android-emulator-runner). Covers:
 #   - fullscreen surface + edge-to-edge adaptive canvas
 #   - Settings screen from title: switch Automatic -> Manual, Back, relaunch
-#     (persistence via ironwave_aim.cfg), manual aim drag/fire, pause -> Settings
-#     -> switch back to Automatic -> Back -> Resume (auto-aim/fire resumes).
+#     (persistence via ironwave_aim.cfg), dual-stick manual aim (left MOVE +
+#     right AIM joystick), pause -> Settings -> switch back to Automatic ->
+#     Back -> Resume (auto-aim/fire resumes, AIM stick hidden).
 # Captures screenshots + logcat into emulator-out/ and fails on regressions.
 #
 # Fullscreen layout (Android, src/main.c):
@@ -146,7 +147,7 @@ read -r VP_X VP_Y VP_W VP_H VIEW_W SCALE \
   START_X START_Y SET_T_X SET_T_Y \
   AUTO_X AUTO_Y MANUAL_X MANUAL_Y BACK_X BACK_Y \
   PAUSE_X PAUSE_Y P_SETTINGS_X P_SETTINGS_Y P_RESUME_X P_RESUME_Y \
-  AIM1_X1 AIM1_Y1 AIM1_X2 AIM1_Y2 < <(
+  AIM_CX AIM_CY AIM_R PLAYER_SX PLAYER_SY < <(
   python3 - "$DISPW" "$DISPH" <<'PY'
 import sys
 w, h = map(float, sys.argv[1:3])
@@ -171,20 +172,70 @@ gap = vp_h * 0.02
 right = vp_x + vp_w * 0.975
 bottom = vp_y + vp_h * 0.78
 pause_btn = (right - btn * 0.5, bottom - btn * 0.5)  # II button (bottom-right)
-# Manual aim hold in the open right-centre game area (left of the action pad,
-# on the player's firing line) so bullets hit the enemy approaching from the right.
-aim1a = gp(0.78, 0.50)
-aim1b = (aim1a[0] + 2, aim1a[1])
+# Manual-mode dual-stick layout (matches src/main.c AndroidComputeControls):
+# left MOVE stick bottom-left, right AIM stick upper-right at (0.68 W, 0.37 H),
+# both radius 0.115 H. Player screen pos ~ viewport (centerX - 24px look-ahead, centerY).
+aim_cx, aim_cy = vp_x + vp_w * 0.68, vp_y + vp_h * 0.37
+aim_r = vp_h * 0.115
+player_sx, player_sy = vp_x + (view_w * 0.5 - 24.0) * scale, vp_y + vp_h * 0.5
 vals = [vp_x, vp_y, vp_w, vp_h, view_w, scale,
         *start, *settings_title, *set_auto, *set_manual, *set_back,
         *pause_btn, *p_settings, *p_resume,
-        *aim1a, *aim1b]
+        aim_cx, aim_cy, aim_r, player_sx, player_sy]
 print(" ".join(str(int(round(v))) for v in vals))
 PY
 )
 echo "viewport=(${VP_X},${VP_Y}) ${VP_W}x${VP_H} viewW=${VIEW_W} scale=${SCALE}"
 echo "start=(${START_X},${START_Y}) titleSettings=(${SET_T_X},${SET_T_Y}) auto=(${AUTO_X},${AUTO_Y}) manual=(${MANUAL_X},${MANUAL_Y}) back=(${BACK_X},${BACK_Y})"
 echo "pauseBtn=(${PAUSE_X},${PAUSE_Y}) pauseSettings=(${P_SETTINGS_X},${P_SETTINGS_Y}) resume=(${P_RESUME_X},${P_RESUME_Y})"
+echo "aimStick=(${AIM_CX},${AIM_CY}) r=${AIM_R} player=(${PLAYER_SX},${PLAYER_SY})"
+
+# Virtual 360p overlap check: dual-stick controls must not intersect HUD,
+# hint strip, action buttons or each other.
+if ! python3 - "$VIEW_W" <<'PY'
+import sys
+viewW = float(sys.argv[1]); vh = 360.0
+def ov(a, b):
+    return not (a[0]+a[2] <= b[0] or b[0]+b[2] <= a[0] or a[1]+a[3] <= b[1] or b[1]+b[3] <= a[1])
+def bbox(cx, cy, r):
+    return (cx-r, cy-r, 2*r, 2*r)
+move_c = (viewW * 0.16, vh * 0.69)
+aim_c = (viewW * 0.68, vh * 0.37)
+radius = vh * 0.115
+btn = vh * 0.175; gap = vh * 0.02; grid_w = 2 * btn + gap
+gx = viewW * 0.975 - grid_w; gy = vh * 0.78 - (2 * btn + gap)
+btns = [(gx, gy, btn, btn), (gx+btn+gap, gy, btn, btn), (gx, gy+btn+gap, btn, btn), (gx+btn+gap, gy+btn+gap, btn, btn)]
+hud = {
+    "health": (10, 8, 186, 40),
+    "wave_boss": (viewW/2 - 118, 6, 236, 42),
+    "score": (viewW - 196, 8, 186, 40),
+    "weapons": (10, 310, 214, 42),
+    "minimap": (viewW - 92, 298, 82, 54),
+}
+for tag, txt in (("hint_auto", "JOYSTICK MOVE  //  AUTO-AIM FIRE  //  DASH  //  GUN  //  SWAP"),
+                 ("hint_manual", "L STICK MOVE // R STICK AIM+FIRE // DASH // GUN // SWAP")):
+    w = min(max(len(txt) * 6 - 1 + 14, 320), viewW - 16)
+    hud[tag] = (viewW/2 - w/2, 56, w, 15)
+move_box, move_hit = bbox(*move_c, radius), bbox(*move_c, radius * 1.15)
+aim_box, aim_hit = bbox(*aim_c, radius), bbox(*aim_c, radius * 1.15)
+# AIM label bbox (approx; sits above the aim ring below the hint strip)
+aim_label = (aim_c[0] - 20, aim_c[1] - radius - 10.1 * 1.45, 40, 10.1)
+bad = []
+for cname, cbox in (("aim", aim_box), ("aim_hit", aim_hit), ("move", move_box), ("move_hit", move_hit)):
+    for hname, hbox in hud.items():
+        if ov(cbox, hbox): bad.append((cname, hname))
+    for i, b in enumerate(btns):
+        if ov(cbox, b): bad.append((cname, "btn%d" % i))
+if ov(aim_box, move_box) or ov(aim_hit, move_hit): bad.append(("aim", "move"))
+for hname in ("hint_auto", "hint_manual"):
+    if ov(aim_label, hud[hname]): bad.append(("aim_label", hname))
+print("geometry_overlaps=" + ("NONE" if not bad else str(bad)))
+sys.exit(1 if bad else 0)
+PY
+then
+  echo "==> Dual-stick/HUD geometry overlap detected"
+  exit 1
+fi
 
 # ---------------------------------------------------------------------------
 # 1. Title -> Settings -> MANUAL AIM -> Back (saves config)
@@ -238,21 +289,24 @@ adb exec-out screencap -p > "$OUT/title-after-relaunch.png" || true
 # ---------------------------------------------------------------------------
 for _ in 1 2 3; do
   tap_phys "$START_X" "$START_Y"
-  sleep 2
+  sleep 0.5
   if log_has 'IRONWAVE: wave 1 start'; then break; fi
 done
-sleep 2.5
-adb exec-out screencap -p > "$OUT/gameplay-manual.png" || true
+sleep 1.6
+adb exec-out screencap -p > "$OUT/manual-idle.png" || true
+cp -f "$OUT/manual-idle.png" "$OUT/gameplay-manual.png" 2>/dev/null || true
+cp -f "$OUT/manual-idle.png" "$OUT/pre-aim.png" 2>/dev/null || true
 
-# Pick an enemy in the screenshot as the manual aim point (optional, needs
+# Pick an enemy in the screenshot as the aim direction target (optional, needs
 # Pillow): detect red/orange enemy pixels away from HUD/controls/player and
-# cluster them. Falls back to the open right-centre firing line.
-AIM_X="$AIM1_X1"
-AIM_Y="$AIM1_Y1"
+# cluster them. Falls back to pointing the AIM stick to the right.
+AIM_TGT_X="$((PLAYER_SX + 160))"
+AIM_TGT_Y="$PLAYER_SY"
 AIM_SRC="fallback"
 if python3 -c "import PIL" 2>/dev/null; then
-  adb exec-out screencap -p > "$OUT/pre-aim.png" || true
-  DET="$(python3 - "$OUT/pre-aim.png" "$VP_X" "$VP_Y" "$VP_W" "$VP_H" <<'PY'
+  for _ in 1 2 3; do
+    [ -f "$OUT/pre-aim.png" ] || adb exec-out screencap -p > "$OUT/pre-aim.png" || true
+    DET="$(python3 - "$OUT/pre-aim.png" "$VP_X" "$VP_Y" "$VP_W" "$VP_H" <<'PY'
 import sys
 try:
     from PIL import Image
@@ -265,14 +319,16 @@ px = im.load()
 pcx, pcy = vx + vw * 0.5, vy + vh * 0.5
 pts = []
 x0, x1 = int(vx + vw * 0.06), int(vx + vw * 0.94)
-y0, y1 = int(vy + vh * 0.24), int(vy + vh * 0.86)
+y0, y1 = int(vy + vh * 0.24), int(vy + vh * 0.88)
 for y in range(y0, y1, 2):
     for x in range(x0, x1, 2):
-        if x < vx + vw * 0.26 and y > vy + vh * 0.52: continue   # joystick area
+        if x < vx + vw * 0.26 and y > vy + vh * 0.52: continue   # move stick
         if x > vx + vw * 0.79 and y > vy + vh * 0.38: continue   # action pad
-        if (x - pcx) ** 2 + (y - pcy) ** 2 < (vh * 0.15) ** 2: continue  # player
+        if (x - pcx) ** 2 + (y - pcy) ** 2 < (vh * 0.06) ** 2: continue  # player sprite
         r, g, b = px[x, y]
-        if r >= 185 and r - g >= 55 and r - b >= 80 and g <= 190 and b <= 140:
+        # Grunt/wave-1 enemy palette (red/orange body, g>=62 excludes the BOOM
+        # LOBBER crate's red button g=56; excludes amber UI / labels).
+        if r >= 180 and 62 <= g <= 125 and r - g >= 80 and r - b >= 60:
             pts.append((x, y))
 clusters = []
 for x, y in pts:
@@ -286,32 +342,48 @@ for x, y in pts:
         clusters.append([x, y, 1])
 clusters.sort(key=lambda c: c[2], reverse=True)
 for c in clusters:
-    if c[2] >= 6:
+    if c[2] >= 25:
         print(int(round(c[0] / c[2])), int(round(c[1] / c[2])))
         break
 PY
 )"
-  if [ -n "${DET:-}" ]; then
-    read -r AIM_X AIM_Y <<< "$DET"
-    AIM_SRC="detected"
-    echo "==> Detected enemy aim target: ($AIM_X, $AIM_Y)"
-  fi
+    if [ -n "${DET:-}" ]; then
+      read -r AIM_TGT_X AIM_TGT_Y <<< "$DET"
+      AIM_SRC="detected"
+      echo "==> Detected enemy direction target: ($AIM_TGT_X, $AIM_TGT_Y)"
+      break
+    fi
+    rm -f "$OUT/pre-aim.png"
+    adb exec-out screencap -p > "$OUT/pre-aim.png" || true
+    sleep 0.2
+  done
 fi
-echo "==> Manual aim hold at ($AIM_X,$AIM_Y) [$AIM_SRC]"
-adb shell input swipe "$AIM_X" "$AIM_Y" "$((AIM_X + 2))" "$AIM_Y" 2200 >/dev/null 2>&1 &
+# Push the right AIM joystick from its centre toward the enemy direction.
+read -r AIM_START_X AIM_START_Y AIM_END_X AIM_END_Y < <(
+  python3 - "$AIM_TGT_X" "$AIM_TGT_Y" "$PLAYER_SX" "$PLAYER_SY" "$AIM_CX" "$AIM_CY" "$AIM_R" <<'PY'
+import math, sys
+ex, ey, px, py, acx, acy, ar = map(float, sys.argv[1:8])
+dx, dy = ex - px, ey - py
+mag = math.hypot(dx, dy) or 1.0
+dx /= mag; dy /= mag
+print(int(round(acx)), int(round(acy)), int(round(acx + dx * ar * 0.88)), int(round(acy + dy * ar * 0.88)))
+PY
+)
+echo "==> Pushing AIM stick ($AIM_START_X,$AIM_START_Y) -> ($AIM_END_X,$AIM_END_Y) [$AIM_SRC]"
+adb shell input swipe "$AIM_START_X" "$AIM_START_Y" "$AIM_END_X" "$AIM_END_Y" 1600 >/dev/null 2>&1 &
 SWEEP_PID=$!
-sleep 1.3
-adb exec-out screencap -p > "$OUT/manual-play.png" || true
+sleep 0.95
+adb exec-out screencap -p > "$OUT/manual-aiming.png" || true
 wait "$SWEEP_PID" 2>/dev/null || true
-sleep 0.5
-adb exec-out screencap -p > "$OUT/manual-after.png" || true
+sleep 0.45
+adb exec-out screencap -p > "$OUT/manual-after-release.png" || true
 
 # ---------------------------------------------------------------------------
 # 4. Pause (II) -> Settings -> AUTOMATIC AIM -> Back -> Resume
 # ---------------------------------------------------------------------------
 for _ in 1 2 3; do
   tap_phys "$PAUSE_X" "$PAUSE_Y"
-  sleep 1.2
+  sleep 0.8
   if log_has 'IRONWAVE: pause game'; then break; fi
 done
 sleep 0.6
@@ -346,8 +418,10 @@ for _ in 1 2 3; do
   sleep 1.2
   if log_has 'IRONWAVE: resume game'; then break; fi
 done
-sleep 4
+sleep 1.4
 adb exec-out screencap -p > "$OUT/auto-play.png" || true
+sleep 2.0
+adb exec-out screencap -p > "$OUT/auto-play2.png" || true
 
 PID3="$(adb shell pidof "$APP_ID" 2>/dev/null | tr -d '\r' | head -n 1)"
 echo "pid after gameplay=$PID3" | tee "$OUT/pid-after.txt"

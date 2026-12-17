@@ -22,7 +22,7 @@ attached below.
 
 | Platform | File | How to run |
 |---|---|---|
-| **Android 7.0+ (phone/tablet)** | `IRONWAVE-android.apk` | Tap the APK, allow *Install unknown apps* if prompted, install and open **IRONWAVE**. Native C + raylib build via Android NDK (arm64-v8a + x86_64), fullscreen edge-to-edge, works offline. **Settings** (title or pause) switches between **Automatic Aim** (auto-target/fire) and **Manual Aim** (hold/drag anywhere on the arena to aim and shoot with your finger; saved on device). Overlay controls stay clear of the minimap/HUD. Self-signed for sideloading. |
+| **Android 7.0+ (phone/tablet)** | `IRONWAVE-android.apk` | Tap the APK, allow *Install unknown apps* if prompted, install and open **IRONWAVE**. Native C + raylib build via Android NDK (arm64-v8a + x86_64), fullscreen edge-to-edge, works offline. **Settings** (title or pause) switches between **Automatic Aim** (auto-target/fire) and **Manual Aim** — **dual-stick**: left stick moves, upper-right **AIM** stick aims and fires while held (saved on device). Overlay controls stay clear of the minimap/HUD. Self-signed for sideloading. |
 | **Windows 10/11 (64-bit)** | `IRONWAVE-windows-x86_64.zip` | Unzip, keep the `assets` folder beside `IRONWAVE.exe`, double-click `IRONWAVE.exe`. No installer needed. |
 | **Linux (Flatpak, x86_64 — any distro)** | `IRONWAVE-x86_64.flatpak` | `flatpak install --user ./IRONWAVE-x86_64.flatpak`, then launch **IRONWAVE** from your app launcher or run `flatpak run io.github.ironwave.IRONWAVE`. |
 | **Arch Linux / CachyOS / Manjaro (x86_64)** | `ironwave-1.0.0-1-x86_64.pkg.tar.zst` | `sudo pacman -U ./ironwave-1.0.0-1-x86_64.pkg.tar.zst`, then launch **IRONWAVE** from your app launcher or run `ironwave`. Raylib is statically linked into the package. |
@@ -63,7 +63,9 @@ in `packaging/`. See the README and `AGENTS.md` for details.
 - **Cross-platform**: native Linux, Flatpak, Windows x86_64, Arch package, Android APK, and a WebAssembly
   build that runs in modern browsers on desktop and phones. On phone/tablet web and Android,
   **Settings** switches between **Automatic Aim** (auto-target + auto-fire) and **Manual Aim**
-  (hold or drag on the arena to aim and shoot with your finger; lift to stop).
+  (**dual-stick touch**: left MOVE stick + upper-right AIM stick, fires while the AIM stick is
+  held; release to stop). Desktop web and native desktop builds also have Settings — they
+  default to classic mouse aim + hold-left-click and can opt into Automatic Aim.
 - **Single-player** (no gamepad support in v1.0).
 
 ## Controls
@@ -71,7 +73,7 @@ in `packaging/`. See the README and `AGENTS.md` for details.
 | Action | Desktop | Phone / tablet (browser) |
 |---|---|---|
 | Move | `W` `A` `S` `D` or arrow keys | Left joystick |
-| Aim / Fire | Mouse / hold left mouse button | Settings → **Automatic Aim** (nearest enemy auto-fire) or **Manual Aim** (hold/drag on the arena to aim + fire; lift to stop) |
+| Aim / Fire | Settings → **Manual Aim** (default: mouse + hold left button) or **Automatic Aim** (WASD moves, auto-target/fire) | Settings → **Automatic Aim** (auto-target/fire) or **Manual Aim** (dual-stick: left stick moves, right AIM stick aims + fires while held) |
 | Dash (invulnerable) | `Space` or `Left Shift` | DASH button |
 | Swap pistol ↔ special gun | `Q` | SWAP button |
 | Take gun from a nearby supply crate | `E` | GUN button |

@@ -126,13 +126,20 @@ make verify-audio verify-sprites
     `web/build.sh`): in-game landscape puts the joystick and action buttons in dedicated
     left/right rails OUTSIDE the 16:9 canvas; portrait uses a bottom dock; the canvas, HUD,
     weapons panel and minimap must never be covered by touch controls.
-  - Touch-web aim Settings: `web/shell.html` has an HTML SETTINGS button + modal (touch-mode
-    only, shown on menu/pause) persisted in `localStorage` (`ironwave_aim_mode_v1`), with
-    `iwTouch.manual/aiming/aimX/aimY`. C's `WebSetUiMode(state)` sets body classes
-    `in-menu/in-game/in-upgrade/in-pause/in-gameover` + `data-state`; `WebTouchGet` indices
-    3..6 expose manual/aiming/aimX/aimY. In manual web touch play, aiming/firing happen only
-    while an aim finger is held on the arena (aim line/reticle drawn by `DrawWebManualAim`);
-    auto mode keeps nearest-enemy auto-aim. Desktop web stays manual mouse aim.
+  - Web aim Settings: `web/shell.html` has an HTML SETTINGS button + modal (shown on title and
+    pause for both desktop and touch) with two independent localStorage keys:
+    touch `ironwave_aim_mode_v1` (default `auto`) and desktop
+    `ironwave_aim_mode_desktop_v1` (default `manual`, so desktop keeps mouse aim +
+    hold-left-click). Modal context follows touch-mode vs desktop/mouse-mode and shows
+    `AIMING // TOUCH` or `AIMING // DESKTOP`. C's `WebSetUiMode(state)` sets body classes
+    `in-menu/in-game/in-upgrade/in-pause/in-gameover` + `data-state`; `WebTouchGet` indices:
+    0 active, 1/2 moveX/Y, 3 touch manual, 4 touch aiming, 5/6 legacy aimX/Y, 7 desktopAuto,
+    8/9 touch aimDirX/Y. In manual touch play, a right-side **AIM joystick** (`#aim-stick-zone`,
+    upper right rail landscape / upper dock portrait, only `in-game.aim-manual`) sets
+    `aiming/aimDirX/aimDirY`; firing happens only while it is held (line/reticle drawn by
+    `DrawWebManualAim`), and arena touches do nothing. Auto mode hides the aim stick and
+    keeps nearest-enemy auto-aim. Desktop web automatic aim locks nearest enemy within 330px
+    and hides the crosshair.
   - Do not break non-web compilation: guard Emscripten-specific code with
     `#if defined(PLATFORM_WEB)` and provide native stubs.
 - **Native Android (`PLATFORM_ANDROID`)**: the app in `packaging/android-native/` is the
@@ -149,10 +156,13 @@ make verify-audio verify-sprites
   ResolveAssetPath returns relative `assets/...` paths (raylib reads via AAssetManager), the
   save path uses internalDataPath, `InputMouse*` wrappers fuse raylib mouse with synthetic
   viewport touches for menus/upgrade cards, and `TouchPlayMode` enables auto-aim/auto-fire.
-  Android-only `ST_SETTINGS` (reachable from title and pause) switches between **Automatic Aim**
-  (auto-target + auto-fire) and **Manual Aim** (first touch outside joystick/buttons is the aim
-  finger: aim at the finger's world position and fire while held); the mode is saved in
-  `internalDataPath/ironwave_aim.cfg` (not in SaveData, so desktop/web saves are untouched).
+  Native **Settings** (all native builds; web has its own HTML settings) switches between
+  **Automatic Aim** (aim/fire nearest active enemy in range) and **Manual Aim**. Android
+  defaults to Automatic and persists in `internalDataPath/ironwave_aim.cfg`; manual mode uses
+  **dual joysticks** — amber MOVE bottom-left, cyan AIM upper-right (firing while deflected,
+  release stops). Native desktop defaults to Manual (mouse aim + hold LMB, or click to fire)
+  and persists `<save dir>/ironwave_aim.cfg`; its Automatic mode aims/fires nearest enemy
+  within 330px via WASD movement. Config is separate from SaveData, so saves are untouched.
   The Android CI workflow also runs an emulator smoke test and uploads screenshots.
 - **Assets**: never hardcode relative `fopen`/`FileExists` paths. Always use
   `ResolveAssetPath()` (searches CWD, exe dir/parents, `<exeDir>/../share/ironwave/`,

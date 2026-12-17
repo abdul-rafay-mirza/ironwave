@@ -70,17 +70,27 @@ synthesized 3-track synthwave soundtrack plus 23 sound effects made with numpy.
     </td>
     <td width="50%" align="center">
       <img src="docs/screenshots/mobile.png" alt="IRONWAVE mobile layout with joystick, DASH, GUN, SWAP and pause buttons"><br>
-      <sub><b>Phone / tablet browser</b> — Manual Aim mode: hold/drag on the arena to aim &amp; fire; Settings switches between Automatic and Manual aim</sub>
+      <sub><b>Phone / tablet browser — dual-stick Manual Aim</b> — left stick moves, right AIM stick aims &amp; fires; Settings switches Automatic/Manual</sub>
     </td>
   </tr>
   <tr>
     <td width="50%" align="center">
       <img src="docs/screenshots/android.png" alt="IRONWAVE native Android build in Manual Aim mode showing the aim line and reticle while the player fires"><br>
-      <sub><b>Native Android — Manual Aim</b> — fullscreen C + raylib on OpenGL ES; hold/drag on the arena to aim &amp; fire, overlay controls stay clear of the HUD/minimap</sub>
+      <sub><b>Native Android — dual-stick Manual Aim</b> — fullscreen C + raylib on OpenGL ES; left stick moves, upper-right AIM stick aims &amp; fires, controls stay clear of the HUD/minimap</sub>
     </td>
     <td width="50%" align="center">
       <img src="docs/screenshots/android-settings.png" alt="IRONWAVE Android Settings screen with Automatic Aim and Manual Aim options"><br>
       <sub><b>Android Settings</b> — switch between Automatic Aim and Manual Aim; the choice is saved on the device</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/desktop-settings.png" alt="Desktop web Settings modal with Automatic Aim and Manual Aim options (Desktop context)"><br>
+      <sub><b>Desktop Settings (web &amp; native)</b> — opt into Automatic Aim or keep the default mouse + hold-click Manual Aim</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/web-settings.png" alt="Touch web Settings modal explaining the left move stick and right aim stick controls"><br>
+      <sub><b>Touch Settings</b> — Automatic Aim or the dual-stick Manual Aim (left MOVE stick + right AIM stick)</sub>
     </td>
   </tr>
 </table>
@@ -92,7 +102,7 @@ synthesized 3-track synthwave soundtrack plus 23 sound effects made with numpy.
 | Platform | Download / play | How to run |
 |---|---|---|
 | 🌐 **Browser** | [**Play in browser**](https://abdul-rafay-mirza.github.io/ironwave/play/) | No install. Mouse + keyboard on desktop/laptop; touch joystick + buttons on phones/tablets (controls appear only on touch devices). |
-| 🤖 **Android 7.0+** | [**IRONWAVE-android.apk**](https://github.com/abdul-rafay-mirza/ironwave/releases/latest) | Download the APK, allow **Install unknown apps** when prompted, install and open **IRONWAVE**. True native C + raylib build (Android NDK, arm64-v8a + x86_64) running on OpenGL ES — fills the screen edge-to-edge, works offline, with translucent overlay controls above the HUD. In **Settings** (title or pause) switch between **Automatic Aim** and **Manual Aim** (hold/drag anywhere on the arena to aim & fire with your finger); the choice is saved on device. |
+| 🤖 **Android 7.0+** | [**IRONWAVE-android.apk**](https://github.com/abdul-rafay-mirza/ironwave/releases/latest) | Download the APK, allow **Install unknown apps** when prompted, install and open **IRONWAVE**. True native C + raylib build (Android NDK, arm64-v8a + x86_64) running on OpenGL ES — fills the screen edge-to-edge, works offline, with translucent overlay controls above the HUD. In **Settings** (title or pause) choose **Automatic Aim** (auto-target + auto-fire) or **Manual Aim** (**dual-stick**: left stick moves, upper-right AIM stick aims & fires while held; saved on device). |
 | 🪟 **Windows 10/11** | [**IRONWAVE-windows-x86_64.zip**](https://github.com/abdul-rafay-mirza/ironwave/releases/latest) | Unzip, keep the `assets` folder beside `IRONWAVE.exe`, then double-click `IRONWAVE.exe`. |
 | 🐧 **Linux — Flatpak (any distro)** | [**IRONWAVE-x86_64.flatpak**](https://github.com/abdul-rafay-mirza/ironwave/releases/latest) | `flatpak install --user ./IRONWAVE-x86_64.flatpak`, then launch **IRONWAVE** from your app menu or `flatpak run io.github.ironwave.IRONWAVE`. |
 | 🐧 **Arch / CachyOS / Manjaro** | [**ironwave-1.0.0-1-x86_64.pkg.tar.zst**](https://github.com/abdul-rafay-mirza/ironwave/releases/latest) | `sudo pacman -U ./ironwave-1.0.0-1-x86_64.pkg.tar.zst`, then launch **IRONWAVE** or run `ironwave`. Raylib is statically linked. |
@@ -162,17 +172,27 @@ Menus work with the keyboard as well: **Enter** confirms, **Esc** goes back, **W
 arrow keys move the selection. The title screen has clickable **Start Run**, **How to Play**,
 and **Quit** buttons, and the pause and game-over screens have clickable buttons too.
 
-**Phone / tablet (browser build):** touch controls appear while playing — drag the left
-joystick to move and use the **DASH / GUN / SWAP / II** buttons for dash, crate pickup,
-weapon swap, and pause. Tap **SETTINGS** on the title or pause screen to choose the aiming
-mode:
+**Phone / tablet (browser & Android):** touch controls appear while playing — drag the left
+**MOVE** joystick to move and use **DASH / GUN / SWAP / II** for dash, crate pickup, weapon
+swap, and pause. Open **SETTINGS** on the title or pause screen to choose the aiming mode:
 
-- **Automatic Aim** (default): the game aims and fires at the nearest enemy in range.
-- **Manual Aim**: hold or drag anywhere on the arena with a finger to aim and fire; lift your
-  finger to stop shooting. The joystick still moves independently, so you can move and aim
-  with two thumbs. The setting is saved in your browser.
+- **Automatic Aim**: the game aims and fires at the nearest enemy in range (default on touch).
+- **Manual Aim (dual-stick)**: a second **AIM** joystick appears in the upper-right area.
+  Push it in a direction to aim and fire; release/center it to stop shooting. The left MOVE
+  stick works at the same time, so you can move and aim with two thumbs. Settings on touch
+  are saved in browser `localStorage` / on-device for Android.
 
 Tap menu buttons and upgrade cards as usual. Landscape orientation is recommended.
+
+**Desktop (native Linux/Windows and desktop web):** open **SETTINGS** on the title or pause
+screen to choose between:
+
+- **Manual Aim** (default): mouse aims, hold left mouse button to fire — unchanged classic controls.
+- **Automatic Aim**: WASD moves, the game aims and fires at the nearest enemy in range
+  automatically; the mouse is not needed for aiming/shooting. Crosshair hides while active.
+
+The desktop setting is stored separately from the touch setting (`localStorage` on web,
+`ironwave_aim.cfg` in the user data directory on native desktop).
 
 ---
 
