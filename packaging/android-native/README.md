@@ -79,10 +79,9 @@ which resolves to APK entry `assets/assets/logo.png`.
   changes clear the aim finger. Synthetic-mouse mapping is unchanged for UI.
 - **Emulator smoke test**: title -> Settings -> Manual -> Back -> force-stop /
   relaunch (verifies `aim mode loaded -> manual`) -> start run (manual) -> held
-  aim drag to the right of the player (`manual-play.png` shows reticle + line +
+  aim touch to the right of the player (`manual-play.png` shows reticle + line +
   bullets, `manual-after.png` after lifting) -> pause II -> pause Settings ->
-  Automatic -> Back -> Resume -> `auto-play.png`, `auto-play2.png` (auto mode
-  firing/score).
+  Automatic -> Back -> Resume -> `auto-play.png` (auto mode firing/score).
   Settings screenshots: `settings-auto.png`, `settings-manual.png`,
   `pause-settings.png`, `pause-settings-auto.png`.
 

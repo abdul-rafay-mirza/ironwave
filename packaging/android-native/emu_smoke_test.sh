@@ -171,9 +171,10 @@ gap = vp_h * 0.02
 right = vp_x + vp_w * 0.975
 bottom = vp_y + vp_h * 0.78
 pause_btn = (right - btn * 0.5, bottom - btn * 0.5)  # II button (bottom-right)
-# Manual aim hold/drag in the open right-centre game area (left of the action
-# pad, above the minimap), sweeping vertically past the player's line of fire.
-aim1a, aim1b = gp(0.78, 0.40), gp(0.78, 0.60)
+# Manual aim hold in the open right-centre game area (left of the action pad,
+# on the player's firing line) so bullets hit the enemy approaching from the right.
+aim1a = gp(0.78, 0.50)
+aim1b = (aim1a[0] + 2, aim1a[1])
 vals = [vp_x, vp_y, vp_w, vp_h, view_w, scale,
         *start, *settings_title, *set_auto, *set_manual, *set_back,
         *pause_btn, *p_settings, *p_resume,
@@ -244,12 +245,12 @@ sleep 2.5
 adb exec-out screencap -p > "$OUT/gameplay-manual.png" || true
 
 echo "==> Manual aim drag: ($AIM1_X1,$AIM1_Y1) -> ($AIM1_X2,$AIM1_Y2)"
-adb shell input swipe "$AIM1_X1" "$AIM1_Y1" "$AIM1_X2" "$AIM1_Y2" 2200 >/dev/null 2>&1 &
+adb shell input swipe "$AIM1_X1" "$AIM1_Y1" "$AIM1_X2" "$AIM1_Y2" 2600 >/dev/null 2>&1 &
 SWEEP_PID=$!
-sleep 1.1
+sleep 1.8
 adb exec-out screencap -p > "$OUT/manual-play.png" || true
 wait "$SWEEP_PID" 2>/dev/null || true
-sleep 0.6
+sleep 0.5
 adb exec-out screencap -p > "$OUT/manual-after.png" || true
 
 # ---------------------------------------------------------------------------
@@ -294,8 +295,6 @@ for _ in 1 2 3; do
 done
 sleep 4
 adb exec-out screencap -p > "$OUT/auto-play.png" || true
-sleep 3
-adb exec-out screencap -p > "$OUT/auto-play2.png" || true
 
 PID3="$(adb shell pidof "$APP_ID" 2>/dev/null | tr -d '\r' | head -n 1)"
 echo "pid after gameplay=$PID3" | tee "$OUT/pid-after.txt"
