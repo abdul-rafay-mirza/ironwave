@@ -146,7 +146,7 @@ read -r VP_X VP_Y VP_W VP_H VIEW_W SCALE \
   START_X START_Y SET_T_X SET_T_Y \
   AUTO_X AUTO_Y MANUAL_X MANUAL_Y BACK_X BACK_Y \
   PAUSE_X PAUSE_Y P_SETTINGS_X P_SETTINGS_Y P_RESUME_X P_RESUME_Y \
-  AIM1_X1 AIM1_Y1 AIM1_X2 AIM1_Y2 AIM2_X1 AIM2_Y1 AIM2_X2 AIM2_Y2 < <(
+  AIM1_X1 AIM1_Y1 AIM1_X2 AIM1_Y2 < <(
   python3 - "$DISPW" "$DISPH" <<'PY'
 import sys
 w, h = map(float, sys.argv[1:3])
@@ -171,12 +171,13 @@ gap = vp_h * 0.02
 right = vp_x + vp_w * 0.975
 bottom = vp_y + vp_h * 0.78
 pause_btn = (right - btn * 0.5, bottom - btn * 0.5)  # II button (bottom-right)
-aim1a, aim1b = gp(0.68, 0.35), gp(0.32, 0.35)        # open area sweep left
-aim2a, aim2b = gp(0.32, 0.35), gp(0.70, 0.52)        # open area sweep down-right
+# Manual aim hold/drag in the open right-centre game area (left of the action
+# pad, above the minimap), sweeping vertically past the player's line of fire.
+aim1a, aim1b = gp(0.78, 0.40), gp(0.78, 0.60)
 vals = [vp_x, vp_y, vp_w, vp_h, view_w, scale,
         *start, *settings_title, *set_auto, *set_manual, *set_back,
         *pause_btn, *p_settings, *p_resume,
-        *aim1a, *aim1b, *aim2a, *aim2b]
+        *aim1a, *aim1b]
 print(" ".join(str(int(round(v))) for v in vals))
 PY
 )
@@ -239,23 +240,16 @@ for _ in 1 2 3; do
   sleep 2
   if log_has 'IRONWAVE: wave 1 start'; then break; fi
 done
-sleep 3
+sleep 2.5
 adb exec-out screencap -p > "$OUT/gameplay-manual.png" || true
 
-echo "==> Manual aim sweep 1: ($AIM1_X1,$AIM1_Y1) -> ($AIM1_X2,$AIM1_Y2)"
-adb shell input swipe "$AIM1_X1" "$AIM1_Y1" "$AIM1_X2" "$AIM1_Y2" 2600 >/dev/null 2>&1 &
+echo "==> Manual aim drag: ($AIM1_X1,$AIM1_Y1) -> ($AIM1_X2,$AIM1_Y2)"
+adb shell input swipe "$AIM1_X1" "$AIM1_Y1" "$AIM1_X2" "$AIM1_Y2" 2200 >/dev/null 2>&1 &
 SWEEP_PID=$!
-sleep 1.2
+sleep 1.1
 adb exec-out screencap -p > "$OUT/manual-play.png" || true
 wait "$SWEEP_PID" 2>/dev/null || true
-sleep 0.4
-echo "==> Manual aim sweep 2: ($AIM2_X1,$AIM2_Y1) -> ($AIM2_X2,$AIM2_Y2)"
-adb shell input swipe "$AIM2_X1" "$AIM2_Y1" "$AIM2_X2" "$AIM2_Y2" 2600 >/dev/null 2>&1 &
-SWEEP_PID=$!
-sleep 1.2
-adb exec-out screencap -p > "$OUT/manual-play2.png" || true
-wait "$SWEEP_PID" 2>/dev/null || true
-sleep 1
+sleep 0.6
 adb exec-out screencap -p > "$OUT/manual-after.png" || true
 
 # ---------------------------------------------------------------------------
@@ -298,8 +292,10 @@ for _ in 1 2 3; do
   sleep 1.2
   if log_has 'IRONWAVE: resume game'; then break; fi
 done
-sleep 6
+sleep 4
 adb exec-out screencap -p > "$OUT/auto-play.png" || true
+sleep 3
+adb exec-out screencap -p > "$OUT/auto-play2.png" || true
 
 PID3="$(adb shell pidof "$APP_ID" 2>/dev/null | tr -d '\r' | head -n 1)"
 echo "pid after gameplay=$PID3" | tee "$OUT/pid-after.txt"
