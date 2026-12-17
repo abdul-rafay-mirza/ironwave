@@ -159,8 +159,8 @@ make verify-audio verify-sprites
   Native **Settings** (all native builds; web has its own HTML settings) switches between
   **Automatic Aim** (aim/fire nearest active enemy in range) and **Manual Aim**. Android
   defaults to Automatic and persists in `internalDataPath/ironwave_aim.cfg`; manual mode uses
-  **dual joysticks** — amber MOVE bottom-left, cyan AIM upper-right (firing while deflected,
-  release stops). Native desktop defaults to Manual (mouse aim + hold LMB, or click to fire)
+  **dual joysticks** — amber MOVE bottom-left, cyan AIM on the right side directly above the
+  2x2 action pad (centred over the pad; firing while deflected, release stops). Native desktop defaults to Manual (mouse aim + hold LMB, or click to fire)
   and persists `<save dir>/ironwave_aim.cfg`; its Automatic mode aims/fires nearest enemy
   within 330px via WASD movement. Config is separate from SaveData, so saves are untouched.
   The Android CI workflow also runs an emulator smoke test and uploads screenshots.

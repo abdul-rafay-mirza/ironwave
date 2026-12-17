@@ -72,8 +72,10 @@ which resolves to APK entry `assets/assets/logo.png`.
     desktop default — mouse aims, hold left click to fire (crosshair shown).
 - **Android dual-stick layout** (`AndroidComputeControls`, window coords relative
   to the game viewport): MOVE stick centre `(16% W, 69% H)` r=`11.5% H`; AIM
-  stick centre `(68% W, 37% H)` r=`11.5% H` (same radius, cyan ring/nub, "AIM"
-  label above). Verified no intersection of stick base/hit-zone bounding boxes
+  stick on the right side **directly above the 2x2 action pad** (centred over
+  the pad, x = right edge - half pad width, y=`28.5% H`) r=`10% H` (cyan
+  ring/nub, "AIM" label above, between score panel and action pad). Verified no
+  intersection of stick base/hit-zone bounding boxes
   with health/wave/score panels, weapons panel, minimap, top hint strip, action
   pad buttons or the other stick across 2340x1080, 2400x1080, 1920x1080,
   2560x1600 and 2048x1536. AIM stick is drawn and hit-tested only in Manual

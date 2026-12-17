@@ -652,10 +652,6 @@ static void AndroidComputeControls(Rectangle vp) {
     float vw = vp.width, vh = vp.height;
     androidCtl.joyCenter = V2(vp.x + vw * 0.16f, vp.y + vh * 0.69f);
     androidCtl.joyRadius = vh * 0.115f;
-    /* Manual-mode AIM joystick: upper-right, clear of the action pad by ~4% W
-     * at 16:9 (the tightest aspect) and well below top HUD / hint strip. */
-    androidCtl.aimCenter = V2(vp.x + vw * 0.68f, vp.y + vh * 0.37f);
-    androidCtl.aimRadius = vh * 0.115f;
     float btnH = vh * 0.175f;
     float gap = vh * 0.02f;
     float right = vp.x + vw * 0.975f;
@@ -664,6 +660,12 @@ static void AndroidComputeControls(Rectangle vp) {
     float gridH = btnH * 2.0f + gap;
     float gx = right - gridW;
     float gy = bottom - gridH;
+    /* Manual-mode AIM joystick: right side, directly above the 2x2 action pad
+     * (centred over the pad), between the score panel and the buttons. The
+     * 0.10 H radius keeps both the hit zone (r*1.15) clear of the pad and the
+     * "AIM" label clear of the top-right score panel. */
+    androidCtl.aimCenter = V2(right - gridW * 0.5f, vp.y + vh * 0.285f);
+    androidCtl.aimRadius = vh * 0.10f;
     androidCtl.btnRect[0] = (Rectangle){ gx, gy, btnH, btnH };
     androidCtl.btnRect[1] = (Rectangle){ gx + btnH + gap, gy, btnH, btnH };
     androidCtl.btnRect[2] = (Rectangle){ gx, gy + btnH + gap, btnH, btnH };

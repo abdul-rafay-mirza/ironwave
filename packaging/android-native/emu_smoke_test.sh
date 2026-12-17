@@ -173,10 +173,15 @@ right = vp_x + vp_w * 0.975
 bottom = vp_y + vp_h * 0.78
 pause_btn = (right - btn * 0.5, bottom - btn * 0.5)  # II button (bottom-right)
 # Manual-mode dual-stick layout (matches src/main.c AndroidComputeControls):
-# left MOVE stick bottom-left, right AIM stick upper-right at (0.68 W, 0.37 H),
-# both radius 0.115 H. Player screen pos ~ viewport (centerX - 24px look-ahead, centerY).
-aim_cx, aim_cy = vp_x + vp_w * 0.68, vp_y + vp_h * 0.37
-aim_r = vp_h * 0.115
+# left MOVE stick bottom-left at (0.16 W, 0.69 H) r=0.115 H; right AIM stick on
+# the right side directly above the 2x2 action pad (centred over the pad),
+# centre y=0.285 H, r=0.10 H. Player screen pos ~ viewport (centerX - 24px
+# look-ahead, centerY).
+_pad_btn = vp_h * 0.175
+_pad_gap = vp_h * 0.02
+_pad_grid_w = _pad_btn * 2.0 + _pad_gap
+aim_cx, aim_cy = (vp_x + vp_w * 0.975) - _pad_grid_w * 0.5, vp_y + vp_h * 0.285
+aim_r = vp_h * 0.10
 player_sx, player_sy = vp_x + (view_w * 0.5 - 24.0) * scale, vp_y + vp_h * 0.5
 vals = [vp_x, vp_y, vp_w, vp_h, view_w, scale,
         *start, *settings_title, *set_auto, *set_manual, *set_back,
@@ -200,10 +205,11 @@ def ov(a, b):
 def bbox(cx, cy, r):
     return (cx-r, cy-r, 2*r, 2*r)
 move_c = (viewW * 0.16, vh * 0.69)
-aim_c = (viewW * 0.68, vh * 0.37)
 radius = vh * 0.115
 btn = vh * 0.175; gap = vh * 0.02; grid_w = 2 * btn + gap
 gx = viewW * 0.975 - grid_w; gy = vh * 0.78 - (2 * btn + gap)
+aim_c = (viewW * 0.975 - grid_w * 0.5, vh * 0.285)
+aim_radius = vh * 0.10
 btns = [(gx, gy, btn, btn), (gx+btn+gap, gy, btn, btn), (gx, gy+btn+gap, btn, btn), (gx+btn+gap, gy+btn+gap, btn, btn)]
 hud = {
     "health": (10, 8, 186, 40),
@@ -217,9 +223,9 @@ for tag, txt in (("hint_auto", "JOYSTICK MOVE  //  AUTO-AIM FIRE  //  DASH  //  
     w = min(max(len(txt) * 6 - 1 + 14, 320), viewW - 16)
     hud[tag] = (viewW/2 - w/2, 56, w, 15)
 move_box, move_hit = bbox(*move_c, radius), bbox(*move_c, radius * 1.15)
-aim_box, aim_hit = bbox(*aim_c, radius), bbox(*aim_c, radius * 1.15)
-# AIM label bbox (approx; sits above the aim ring below the hint strip)
-aim_label = (aim_c[0] - 20, aim_c[1] - radius - 10.1 * 1.45, 40, 10.1)
+aim_box, aim_hit = bbox(*aim_c, aim_radius), bbox(*aim_c, aim_radius * 1.15)
+# AIM label bbox (approx; sits above the aim ring below the score panel)
+aim_label = (aim_c[0] - 20, aim_c[1] - aim_radius - 10.1 * 0.95 - 10.1 * 0.5, 40, 10.1)
 bad = []
 for cname, cbox in (("aim", aim_box), ("aim_hit", aim_hit), ("move", move_box), ("move_hit", move_hit)):
     for hname, hbox in hud.items():
@@ -227,7 +233,7 @@ for cname, cbox in (("aim", aim_box), ("aim_hit", aim_hit), ("move", move_box), 
     for i, b in enumerate(btns):
         if ov(cbox, b): bad.append((cname, "btn%d" % i))
 if ov(aim_box, move_box) or ov(aim_hit, move_hit): bad.append(("aim", "move"))
-for hname in ("hint_auto", "hint_manual"):
+for hname in ("hint_auto", "hint_manual", "score"):
     if ov(aim_label, hud[hname]): bad.append(("aim_label", hname))
 print("geometry_overlaps=" + ("NONE" if not bad else str(bad)))
 sys.exit(1 if bad else 0)
