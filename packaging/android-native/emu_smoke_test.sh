@@ -68,6 +68,9 @@ wait_for_game() {
 }
 
 tap_phys() {
+  # A background Pixel Launcher ANR dialog can pop up mid-test on slow emulators
+  # and swallow taps; dismiss it before each tap.
+  dismiss_system_dialog
   # swipe with identical endpoints holds the press ~150ms so a 60fps frame sees it
   adb shell input swipe "$1" "$2" "$1" "$2" "${3:-150}" >/dev/null 2>&1 || true
 }
@@ -87,6 +90,8 @@ sleep 8
 adb shell input keyevent 82 >/dev/null 2>&1 || true
 adb shell wm dismiss-keyguard >/dev/null 2>&1 || true
 dismiss_system_dialog
+# Suppress system crash/ANR dialogs (Pixel Launcher can ANR during slow boot).
+adb shell settings put global hide_error_dialogs 1 >/dev/null 2>&1 || true
 
 adb shell settings put global window_animation_scale 0 >/dev/null 2>&1 || true
 adb shell settings put global transition_animation_scale 0 >/dev/null 2>&1 || true
